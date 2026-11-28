@@ -1,0 +1,81 @@
+name: Build signed Google Play AAB
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  android-release:
+    runs-on: ubuntu-24.04
+    env:
+      GODOT_VERSION: 4.7.2
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Install Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android 16 build tools
+        run: |
+          set +o pipefail
+          yes | sdkmanager --licenses >/dev/null
+          set -o pipefail
+          sdkmanager --install \
+            "platform-tools" \
+            "platforms;android-36" \
+            "build-tools;36.0.0" \
+            "cmake;3.10.2.4988404" \
+            "ndk;28.1.13356709"
+
+      - name: Install Godot and Android export templates
+        run: bash scripts/ci/setup-godot-android.sh
+
+      - name: Import game resources
+        run: godot --headless --editor --path . --import --quit
+
+      - name: Check game startup
+        run: godot --headless --path . --quit-after 2
+
+      - name: Prepare upload signing key
+        env:
+          ANDROID_UPLOAD_KEYSTORE_BASE64: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_BASE64 }}
+          ANDROID_UPLOAD_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_PASSWORD }}
+          ANDROID_UPLOAD_KEY_ALIAS: ${{ secrets.ANDROID_UPLOAD_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          for name in ANDROID_UPLOAD_KEYSTORE_BASE64 ANDROID_UPLOAD_KEYSTORE_PASSWORD ANDROID_UPLOAD_KEY_ALIAS; do
+            if [[ -z "${!name}" ]]; then
+              echo "Missing GitHub Actions secret: ${name}"
+              exit 1
+            fi
+          done
+          printf '%s' "$ANDROID_UPLOAD_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/neon-hunters-upload.jks"
+          chmod 600 "$RUNNER_TEMP/neon-hunters-upload.jks"
+          keytool -list -keystore "$RUNNER_TEMP/neon-hunters-upload.jks" -storepass "$ANDROID_UPLOAD_KEYSTORE_PASSWORD" -alias "$ANDROID_UPLOAD_KEY_ALIAS" >/dev/null
+          echo "GODOT_ANDROID_KEYSTORE_RELEASE_PATH=$RUNNER_TEMP/neon-hunters-upload.jks" >> "$GITHUB_ENV"
+          echo "GODOT_ANDROID_KEYSTORE_RELEASE_USER=$ANDROID_UPLOAD_KEY_ALIAS" >> "$GITHUB_ENV"
+          echo "GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD=$ANDROID_UPLOAD_KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+
+      - name: Export signed Play Store bundle
+        run: |
+          mkdir -p build
+          godot --headless --path . --export-release "Android Play Store" build/NeonHuntersUltimate.aab
+          test -s build/NeonHuntersUltimate.aab
+          jarsigner -verify build/NeonHuntersUltimate.aab
+
+      - name: Upload signed AAB
+        uses: actions/upload-artifact@v4
+        with:
+          name: NeonHuntersUltimate-Google-Play-AAB
+          path: build/NeonHuntersUltimate.aab
+          if-no-files-found: error
+          retention-days: 90

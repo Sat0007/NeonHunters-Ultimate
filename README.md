@@ -1,6 +1,6 @@
 # NEON HUNTERS: ULTIMATE
 
-An original offline cyberpunk run-and-gun game for Android, built with Godot 4.3. The project uses original characters, enemies, environments, gameplay, and synthesized soundtrack and effects.
+An offline cyberpunk run-and-gun game for Android. The project remains compatible with Godot 4.3+; Android release exports use Godot 4.7.2 and Android 16 / API 36.
 
 ## Play modes
 
@@ -24,9 +24,14 @@ The current build uses detailed original pixel-art environment plates across all
 
 Open `project.godot` with Godot 4.3 and run the project. Keyboard controls are listed in `CONTROLS.txt`.
 
-## Build and install the Android APK
+## Build and install the Android QA APK
 
-The repository's GitHub Actions workflow exports a debug APK whenever a change reaches `main`. Open the latest **Build Android APK** run, download the `NeonHuntersUltimate-Android-APK` artifact, extract it, and install `NeonHuntersUltimate.apk` on the phone. Android may ask you to allow installation from the browser or file manager.
+The GitHub Actions workflow exports a debug APK whenever a change reaches `main`. Open the latest **Build Android QA APK** run, download the `NeonHuntersUltimate-Android-QA-APK` artifact, extract it, and install `NeonHuntersUltimate.apk` on the phone. Android may ask you to allow installation from the browser or file manager.
 
-The APK is for testing and personal play. A Play Store release needs a private signing key and additional release preparation; never commit signing keys or passwords to the repository.
+This APK is for testing and personal play. It is not the production Play Store build.
 
+## Prepare a Google Play release
+
+The project includes an API 36 Android App Bundle preset and a manual **Build signed Google Play AAB** workflow. Before running it, create an upload keystore and add the required GitHub Actions secrets described in [the release checklist](docs/google-play-release-checklist.md). Never commit the keystore or passwords.
+
+The checklist also covers the privacy policy, Data safety form, store listing, graphics, rights review, device testing, and Play Console requirements. The policy page and listing text are drafts; replace the marked contact details and capture genuine screenshots from the final game before publishing.
