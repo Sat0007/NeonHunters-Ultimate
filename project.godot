@@ -3,8 +3,9 @@ config_version=5
 
 [application]
 config/name="Neon Hunters: Ultimate"
-config/version="1.0.7"
+config/version="1.0.8"
 run/main_scene="res://main.tscn"
+config/icon="res://art/app_icon.png"
 config/features=PackedStringArray("4.3", "GL Compatibility")
 
 [display]
@@ -22,3 +23,4 @@ renderer/rendering_method.mobile="gl_compatibility"
 textures/default_filters/use_nearest_mipmap_filter=false
 textures/canvas_textures/default_texture_filter=0
 textures/vram_compression/import_etc2_astc=true
+
