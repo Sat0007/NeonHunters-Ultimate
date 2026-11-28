@@ -1013,9 +1013,9 @@ func _draw_enemies() -> void:
 					_:
 						draw_rect(Rect2(x - 14, body_y, 28, 40), color)
 						draw_rect(Rect2(x - 17, body_y - 8, 34, 16), Color("#34374f"))
-					draw_rect(Rect2(x - 10, body_y - 3, 20, 4), Color("#ffd6e5"))
-					draw_rect(Rect2(x - 13, body_y + 37, 9, 12), Color("#262d42"))
-					draw_rect(Rect2(x + 4, body_y + 37, 9, 12), Color("#262d42"))
+				draw_rect(Rect2(x - 10, body_y - 3, 20, 4), Color("#ffd6e5"))
+				draw_rect(Rect2(x - 13, body_y + 37, 9, 12), Color("#262d42"))
+				draw_rect(Rect2(x + 4, body_y + 37, 9, 12), Color("#262d42"))
 		var hp_y := FLOOR_Y - 210.0 if boss and boss_texture != null else y - 13.0
 		draw_rect(Rect2(x - w * 0.5, hp_y, w, 5), Color("#371d32"))
 		draw_rect(Rect2(x - w * 0.5, hp_y, w * clampf(float(enemy.hp) / maxf(1.0, float(enemy.max_hp)), 0.0, 1.0), 5), Color("#ff477e"))
