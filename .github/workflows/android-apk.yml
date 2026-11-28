@@ -1,0 +1,32 @@
+name: Build Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    container:
+      image: barichello/godot-ci:4.3.0
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Prepare output directory
+        run: mkdir -p build
+
+      - name: Import project resources
+        run: godot --headless --editor --path . --quit
+
+      - name: Export Android APK
+        run: godot --headless --path . --export-debug "Android" build/NeonHuntersUltimate.apk
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: NeonHuntersUltimate-Android-APK
+          path: build/NeonHuntersUltimate.apk
+          if-no-files-found: error
+          retention-days: 14

@@ -1,0 +1,5 @@
+MOVE: A/D or LEFT/RIGHT (desktop), left/right touch controls (Android)
+JUMP: SPACE / W / UP (desktop), JUMP touch control (Android)
+FIRE: J / CTRL (desktop), FIRE touch control (Android)
+GRENADE: K (desktop), BOMB touch control (Android)
+NEXT MISSION / RESTART: ENTER (desktop)
