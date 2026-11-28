@@ -101,6 +101,8 @@ func _input(event: InputEvent) -> void:
 						_pause_run()
 					elif action in ["grenade", "ability", "weapon"]:
 						_perform_action(action)
+					elif action == "fire":
+						_fire_weapon(float(player.ability_time) > 0.0 and str(character_data.get("ability_kind", "")) == "overdrive")
 				else:
 					touch_points.erase(event.index)
 			else:
@@ -122,6 +124,8 @@ func _input(event: InputEvent) -> void:
 				_pause_run()
 			elif action in ["grenade", "ability", "weapon"]:
 				_perform_action(action)
+			elif action == "fire":
+				_fire_weapon(float(player.ability_time) > 0.0 and str(character_data.get("ability_kind", "")) == "overdrive")
 		else:
 			_handle_menu_tap(p)
 	elif event is InputEventKey and event.pressed and not event.echo:
@@ -822,18 +826,24 @@ func _touch(action: String) -> bool:
 		if str(touch_points[key]) == action: return true
 	return false
 
+func _touch_control_layout() -> Array:
+	return [
+		{"rect":Rect2(20, 440, 72, 74), "label":"◀", "action":"left"},
+		{"rect":Rect2(99, 440, 72, 74), "label":"▶", "action":"right"},
+		{"rect":Rect2(552, 452, 66, 62), "label":"BOMB", "action":"grenade"},
+		{"rect":Rect2(624, 432, 78, 82), "label":"JUMP", "action":"jump"},
+		{"rect":Rect2(710, 420, 91, 94), "label":"FIRE", "action":"fire"},
+		{"rect":Rect2(809, 440, 89, 74), "label":"WEAPON", "action":"weapon"},
+		{"rect":Rect2(906, 440, 42, 74), "label":"SKILL", "action":"ability"}
+	]
+
 func _button_at(p: Vector2) -> String:
-	if p.y < 420.0:
-		if p.x > 812.0 and p.y < 68.0: return "pause"
-		if p.x > 740.0 and p.y < 70.0: return "weapon"
-		return ""
-	if p.x < 100.0: return "left"
-	if p.x < 190.0: return "right"
-	if p.x > 890.0: return "ability"
-	if p.x > 805.0: return "fire"
-	if p.x > 725.0: return "weapon"
-	if p.x > 645.0: return "jump"
-	if p.x > 560.0: return "grenade"
+	if Rect2(879, 12, 67, 48).has_point(p):
+		return "pause"
+	for control in _touch_control_layout():
+		var rect: Rect2 = control.rect
+		if rect.has_point(p):
+			return str(control.action)
 	return ""
 
 func _draw() -> void:
@@ -1084,16 +1094,7 @@ func _draw_hud() -> void:
 			break
 
 func _draw_touch_controls() -> void:
-	var controls := [
-		{"rect":Rect2(20, 440, 72, 74), "label":"◀", "action":"left"},
-		{"rect":Rect2(99, 440, 72, 74), "label":"▶", "action":"right"},
-		{"rect":Rect2(552, 452, 66, 62), "label":"BOMB", "action":"grenade"},
-		{"rect":Rect2(624, 432, 78, 82), "label":"JUMP", "action":"jump"},
-		{"rect":Rect2(710, 420, 91, 94), "label":"FIRE", "action":"fire"},
-		{"rect":Rect2(809, 440, 89, 74), "label":"WEAPON", "action":"weapon"},
-		{"rect":Rect2(906, 440, 42, 74), "label":"SKILL", "action":"ability"}
-	]
-	for control in controls:
+	for control in _touch_control_layout():
 		var rect: Rect2 = control.rect
 		var active := _touch(str(control.action))
 		var tint := Color(str(character_data.get("color", "#35e8ff")))
