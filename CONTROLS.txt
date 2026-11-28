@@ -4,6 +4,17 @@ MENUS
 Enter / A: select or confirm
 Left / Right: choose hunter or field upgrade
 1 / 2 / 3 on title: Story / Survival / Boss Rush
+Touch Control Setup on title: customize Android buttons
+
+FIRST RUN
+The field tutorial guides movement, jumping, firing, weapon switching, and hunter skills.
+Tap Skip Tutorial at any time to dismiss it.
+
+TOUCH LAYOUT
+Tap a control and drag it to move it.
+Select a control, then use - SIZE / + SIZE to resize it.
+SWAP HANDS mirrors the layout; DIMMER / BRIGHTER changes visibility.
+RESET restores the default right-handed layout. Changes save automatically.
 
 MOVE
 A / D or Left / Right: move
@@ -30,3 +41,4 @@ BOMB / SKILL / WEAPON touch buttons: matching action
 PAUSE
 Escape / P or controller Start / Android pause button: pause
 Enter / controller A: resume
+

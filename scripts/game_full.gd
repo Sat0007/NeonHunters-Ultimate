@@ -9,7 +9,15 @@ const FLOOR_Y := 432.0
 const GRAVITY := 1520.0
 const SAVE_PATH := "user://neon_hunters.save"
 
-enum Screens { TITLE, CHARACTER, BRIEFING, PLAY, PAUSE, UPGRADE, CLEAR, GAME_OVER }
+enum Screens { TITLE, CHARACTER, BRIEFING, PLAY, PAUSE, UPGRADE, CLEAR, GAME_OVER, CONTROLS }
+
+const TUTORIAL_STEPS := [
+	{"action":"move", "title":"MOVE", "detail":"Hold LEFT or RIGHT to move through the district."},
+	{"action":"jump", "title":"JUMP", "detail":"Tap JUMP to clear hazards and reach platforms."},
+	{"action":"fire", "title":"FIRE", "detail":"Tap or hold FIRE to keep shooting at hostiles."},
+	{"action":"weapon", "title":"SWAP WEAPON", "detail":"Tap WEAPON to cycle through your loadout."},
+	{"action":"ability", "title":"HUNTER SKILL", "detail":"Tap SKILL to use your hunter's unique ability."}
+]
 
 var screen: int = Screens.TITLE
 var run_mode := "STORY"
@@ -48,6 +56,16 @@ var boss_spawned := false
 var current_upgrade := 0
 var unlocked_mission := 1
 var music_on := true
+var tutorial_active := false
+var tutorial_completed := false
+var tutorial_step := 0
+var control_left_handed := false
+var control_opacity := 0.7
+var control_rect_overrides: Dictionary = {}
+var control_edit_selected := "fire"
+var control_drag_action := ""
+var control_drag_pointer := -1
+var control_drag_offset := Vector2.ZERO
 
 func _ready() -> void:
 	_load_art()
@@ -98,8 +116,17 @@ func _process(delta: float) -> void:
 func _input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
 		var p := _local_event_position(event)
+		if screen == Screens.CONTROLS:
+			if event.pressed:
+				_control_editor_press(p, event.index)
+			else:
+				_control_editor_release(event.index)
+			return
 		if event.pressed:
 			if screen == Screens.PLAY:
+				if tutorial_active and _tutorial_skip_rect().has_point(p):
+					_finish_tutorial()
+					return
 				var action := _button_at(p)
 				if action != "":
 					touch_points[event.index] = action
@@ -117,14 +144,26 @@ func _input(event: InputEvent) -> void:
 			touch_points.erase(event.index)
 	elif event is InputEventScreenDrag:
 		var p := _local_event_position(event)
+		if screen == Screens.CONTROLS:
+			if event.index == control_drag_pointer:
+				_control_editor_move(p)
+			return
 		var action := _button_at(p)
 		if action == "":
 			touch_points.erase(event.index)
 		else:
 			touch_points[event.index] = action
-	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		var p := _local_event_position(event)
-		if screen == Screens.PLAY:
+		if screen == Screens.CONTROLS:
+			if event.pressed:
+				_control_editor_press(p, -2)
+			else:
+				_control_editor_release(-2)
+		elif event.pressed and screen == Screens.PLAY:
+			if tutorial_active and _tutorial_skip_rect().has_point(p):
+				_finish_tutorial()
+				return
 			var action := _button_at(p)
 			if action == "pause":
 				_pause_run()
@@ -132,14 +171,19 @@ func _input(event: InputEvent) -> void:
 				_perform_action(action)
 			elif action == "fire":
 				_fire_weapon(float(player.ability_time) > 0.0 and str(character_data.get("ability_kind", "")) == "overdrive")
-		else:
+		elif event.pressed:
 			_handle_menu_tap(p)
+	elif event is InputEventMouseMotion and screen == Screens.CONTROLS and (event.button_mask & MOUSE_BUTTON_MASK_LEFT) != 0:
+		if control_drag_pointer == -2:
+			_control_editor_move(_local_event_position(event))
 	elif event is InputEventKey and event.pressed and not event.echo:
 		if event.keycode == KEY_ESCAPE or event.keycode == KEY_P:
 			if screen == Screens.PLAY:
 				_pause_run()
 			elif screen == Screens.PAUSE:
 				_resume_run()
+			elif screen == Screens.CONTROLS:
+				screen = Screens.TITLE
 		elif screen == Screens.PLAY and event.keycode == KEY_K:
 			_perform_action("grenade")
 		elif screen == Screens.PLAY and event.keycode == KEY_SHIFT:
@@ -208,11 +252,14 @@ func _handle_confirm() -> void:
 			else: _return_to_title()
 		Screens.GAME_OVER:
 			_return_to_title()
+		Screens.CONTROLS:
+			screen = Screens.TITLE
 
 func _handle_menu_tap(p: Vector2) -> void:
 	match screen:
 		Screens.TITLE:
-			if p.y >= 260.0 and p.y < 340.0: _choose_mode("STORY")
+			if _controls_entry_rect().has_point(p): screen = Screens.CONTROLS
+			elif p.y >= 260.0 and p.y < 340.0: _choose_mode("STORY")
 			elif p.y >= 340.0 and p.y < 414.0: _choose_mode("SURVIVAL")
 			elif p.y >= 414.0 and p.y < 490.0: _choose_mode("BOSS RUSH")
 		Screens.CHARACTER:
@@ -242,6 +289,8 @@ func _handle_menu_tap(p: Vector2) -> void:
 		Screens.GAME_OVER:
 			if p.y > 330.0: _restart_current()
 			else: _return_to_title()
+		Screens.CONTROLS:
+			_handle_control_editor_tap(p)
 
 func _choose_mode(mode_name: String) -> void:
 	run_mode = mode_name
@@ -249,6 +298,7 @@ func _choose_mode(mode_name: String) -> void:
 	if audio: audio.play_sfx("menu")
 
 func _start_selected_mode() -> void:
+	_start_tutorial_if_needed()
 	character_data = Data.character(selected_character)
 	score = 0
 	run_time = 0.0
@@ -422,6 +472,30 @@ func _begin_mission() -> void:
 		audio.play_voice_cue("mission")
 		audio.play_sfx("menu")
 
+func _start_tutorial_if_needed() -> void:
+	tutorial_active = not tutorial_completed
+	tutorial_step = 0
+
+func _tutorial_action_seen(action: String) -> void:
+	if not tutorial_active or tutorial_step >= TUTORIAL_STEPS.size():
+		return
+	if str(TUTORIAL_STEPS[tutorial_step].action) != action:
+		return
+	tutorial_step += 1
+	if tutorial_step >= TUTORIAL_STEPS.size():
+		_finish_tutorial()
+	elif audio:
+		audio.play_sfx("menu")
+	queue_redraw()
+
+func _finish_tutorial() -> void:
+	tutorial_active = false
+	tutorial_completed = true
+	_save_progress()
+	if audio:
+		audio.play_voice_cue("clear")
+	queue_redraw()
+
 func _update_run(delta: float) -> void:
 	run_time += delta
 	level_banner = maxf(0.0, level_banner - delta)
@@ -468,6 +542,7 @@ func _update_player(delta: float) -> void:
 	var fire_down := Input.is_key_pressed(KEY_J) or Input.is_key_pressed(KEY_CTRL) or _touch("fire") or _joy_button(JOY_BUTTON_X)
 	if axis != 0.0:
 		player.face = int(signf(axis))
+		_tutorial_action_seen("move")
 	var speed := float(character_data.speed) + float(player.speed_bonus)
 	player.vx = axis * speed
 	player.x = clampf(float(player.x) + float(player.vx) * delta, 28.0, world_width - 32.0)
@@ -489,6 +564,7 @@ func _update_player(delta: float) -> void:
 	if jump_down and not jump_was_down and bool(player.grounded):
 		player.vy = float(character_data.jump)
 		player.grounded = false
+		_tutorial_action_seen("jump")
 		if audio: audio.play_sfx("jump")
 	jump_was_down = jump_down
 	if fire_down:
@@ -526,6 +602,7 @@ func _fire_weapon(overdrive: bool = false) -> void:
 		var vy := float(weapon.speed) * sin(angle)
 		projectiles.append({"x":float(player.x) + firing_direction * 23.0, "y":float(player.y) + 23.0, "vx":vx, "vy":vy, "owner":"player", "damage":float(weapon.damage) * float(player.damage_mult) * 1.25, "color":str(weapon.color), "pierce":int(weapon.pierce), "splash":float(weapon.splash), "life":1.6, "grenade":false})
 	_add_particles(float(player.x) + firing_direction * 28.0, float(player.y) + 24.0, str(weapon.color), 8)
+	_tutorial_action_seen("fire")
 	if audio: audio.play_sfx("shot")
 
 func _throw_grenade() -> void:
@@ -539,6 +616,7 @@ func _throw_grenade() -> void:
 func _use_ability() -> void:
 	if float(player.ability_cd) > 0.0:
 		return
+	_tutorial_action_seen("ability")
 	var kind: String = str(character_data.ability_kind)
 	match kind:
 		"dash":
@@ -564,6 +642,7 @@ func _perform_action(action: String, direction: int = 1) -> void:
 			if weapon_switch_cooldown <= 0.0:
 				player.weapon = posmod(int(player.weapon) + direction, Data.WEAPON_NAMES.size())
 				weapon_switch_cooldown = 0.18
+				_tutorial_action_seen("weapon")
 				if audio: audio.play_sfx("menu")
 
 func _update_projectiles(delta: float) -> void:
@@ -835,6 +914,12 @@ func _load_save() -> void:
 	best_score = int(config.get_value("scores", "best", 0))
 	shards = int(config.get_value("wallet", "shards", 0))
 	music_on = bool(config.get_value("settings", "music", true))
+	tutorial_completed = bool(config.get_value("settings", "tutorial_completed", false))
+	control_left_handed = bool(config.get_value("settings", "control_left_handed", false))
+	control_opacity = clampf(float(config.get_value("settings", "control_opacity", 0.7)), 0.35, 0.95)
+	var saved_layout: Variant = config.get_value("settings", "touch_layout", {})
+	if saved_layout is Dictionary:
+		control_rect_overrides = saved_layout
 	if audio: audio.set_music_enabled(music_on)
 
 func _save_progress() -> void:
@@ -843,6 +928,10 @@ func _save_progress() -> void:
 	config.set_value("scores", "best", best_score)
 	config.set_value("wallet", "shards", shards)
 	config.set_value("settings", "music", music_on)
+	config.set_value("settings", "tutorial_completed", tutorial_completed)
+	config.set_value("settings", "control_left_handed", control_left_handed)
+	config.set_value("settings", "control_opacity", control_opacity)
+	config.set_value("settings", "touch_layout", control_rect_overrides)
 	config.save(SAVE_PATH)
 
 func _touch(action: String) -> bool:
@@ -851,7 +940,7 @@ func _touch(action: String) -> bool:
 	return false
 
 func _touch_control_layout() -> Array:
-	return [
+	var defaults := [
 		{"rect":Rect2(20, 440, 72, 74), "label":"◀", "action":"left"},
 		{"rect":Rect2(99, 440, 72, 74), "label":"▶", "action":"right"},
 		{"rect":Rect2(552, 452, 66, 62), "label":"BOMB", "action":"grenade"},
@@ -860,6 +949,132 @@ func _touch_control_layout() -> Array:
 		{"rect":Rect2(809, 440, 89, 74), "label":"WEAPON", "action":"weapon"},
 		{"rect":Rect2(906, 440, 42, 74), "label":"SKILL", "action":"ability"}
 	]
+	var layout: Array = []
+	for item in defaults:
+		var action := str(item.action)
+		var rect: Rect2 = item.rect
+		if control_rect_overrides.has(action):
+			var saved: Dictionary = control_rect_overrides[action]
+			rect = Rect2(
+				Vector2(float(saved.get("x", rect.position.x)), float(saved.get("y", rect.position.y))),
+				Vector2(float(saved.get("w", rect.size.x)), float(saved.get("h", rect.size.y)))
+			)
+		if control_left_handed:
+			rect.position.x = VIEW_W - rect.position.x - rect.size.x
+		rect = _clamp_control_rect(rect)
+		layout.append({"rect":rect, "label":str(item.label), "action":action})
+	return layout
+
+func _controls_entry_rect() -> Rect2:
+	return Rect2(350, 226, 260, 36)
+
+func _tutorial_skip_rect() -> Rect2:
+	return Rect2(785, 102, 153, 38)
+
+func _control_editor_buttons() -> Array:
+	return [
+		{"rect":Rect2(20, 142, 180, 42), "label":"SWAP HANDS", "action":"handed"},
+		{"rect":Rect2(210, 142, 92, 42), "label":"− SIZE", "action":"smaller"},
+		{"rect":Rect2(312, 142, 92, 42), "label":"+ SIZE", "action":"larger"},
+		{"rect":Rect2(414, 142, 108, 42), "label":"DIMMER", "action":"dimmer"},
+		{"rect":Rect2(532, 142, 108, 42), "label":"BRIGHTER", "action":"brighter"},
+		{"rect":Rect2(650, 142, 108, 42), "label":"RESET", "action":"reset"},
+		{"rect":Rect2(772, 142, 168, 42), "label":"DONE", "action":"done"}
+	]
+
+func _control_at_position(p: Vector2) -> String:
+	for control in _touch_control_layout():
+		if control.rect.has_point(p):
+			return str(control.action)
+	return ""
+
+func _control_rect_for_action(action: String) -> Rect2:
+	for control in _touch_control_layout():
+		if str(control.action) == action:
+			return control.rect
+	return Rect2()
+
+func _clamp_control_rect(rect: Rect2) -> Rect2:
+	rect.size.x = clampf(rect.size.x, 40.0, 160.0)
+	rect.size.y = clampf(rect.size.y, 40.0, 150.0)
+	rect.position.x = clampf(rect.position.x, 0.0, VIEW_W - rect.size.x)
+	rect.position.y = clampf(rect.position.y, 0.0, VIEW_H - rect.size.y)
+	return rect
+
+func _store_control_rect(action: String, rect: Rect2) -> void:
+	var stored := rect
+	if control_left_handed:
+		stored.position.x = VIEW_W - stored.position.x - stored.size.x
+	control_rect_overrides[action] = {"x":stored.position.x, "y":stored.position.y, "w":stored.size.x, "h":stored.size.y}
+
+func _control_editor_press(p: Vector2, pointer_id: int) -> void:
+	for option in _control_editor_buttons():
+		if option.rect.has_point(p):
+			_handle_control_editor_tap(p)
+			return
+	var action := _control_at_position(p)
+	if action == "":
+		return
+	control_edit_selected = action
+	control_drag_action = action
+	control_drag_pointer = pointer_id
+	control_drag_offset = p - _control_rect_for_action(action).position
+	queue_redraw()
+
+func _control_editor_move(p: Vector2) -> void:
+	if control_drag_action == "":
+		return
+	var rect := _control_rect_for_action(control_drag_action)
+	rect.position = p - control_drag_offset
+	_store_control_rect(control_drag_action, _clamp_control_rect(rect))
+	queue_redraw()
+
+func _control_editor_release(pointer_id: int) -> void:
+	if pointer_id != control_drag_pointer:
+		return
+	if control_drag_action != "":
+		_save_progress()
+	control_drag_action = ""
+	control_drag_pointer = -1
+	queue_redraw()
+
+func _handle_control_editor_tap(p: Vector2) -> void:
+	for option in _control_editor_buttons():
+		if not option.rect.has_point(p):
+			continue
+		match str(option.action):
+			"handed": control_left_handed = not control_left_handed
+			"smaller": _resize_selected_control(0.9)
+			"larger": _resize_selected_control(1.1)
+			"dimmer": control_opacity = maxf(0.35, control_opacity - 0.1)
+			"brighter": control_opacity = minf(0.95, control_opacity + 0.1)
+			"reset":
+				control_rect_overrides.clear()
+				control_left_handed = false
+				control_opacity = 0.7
+				control_edit_selected = "fire"
+			"done":
+				_save_progress()
+				screen = Screens.TITLE
+		if str(option.action) != "done":
+			_save_progress()
+		queue_redraw()
+		return
+	var action := _control_at_position(p)
+	if action != "":
+		control_edit_selected = action
+		queue_redraw()
+
+func _resize_selected_control(factor: float) -> void:
+	if control_edit_selected == "":
+		return
+	var rect := _control_rect_for_action(control_edit_selected)
+	var center := rect.get_center()
+	rect.size *= factor
+	rect = _clamp_control_rect(rect)
+	rect.position = center - rect.size * 0.5
+	rect = _clamp_control_rect(rect)
+	_store_control_rect(control_edit_selected, rect)
 
 func _button_at(p: Vector2) -> String:
 	if _pause_button_rect().has_point(p):
@@ -894,6 +1109,7 @@ func _draw() -> void:
 		Screens.UPGRADE: _draw_upgrade_screen()
 		Screens.CLEAR: _draw_clear_screen()
 		Screens.GAME_OVER: _draw_game_over_screen()
+		Screens.CONTROLS: _draw_controls_screen()
 
 func _draw_stage() -> void:
 	_draw_background()
@@ -910,6 +1126,7 @@ func _draw_stage() -> void:
 		draw_rect(Rect2(130, 175, 700, 94), Color(0.015, 0.025, 0.075, alpha))
 		_draw_label(str(mission_data.get("title", "NEON HUNTERS")), 145, 210, 23, Color(environment_data.get("neon", "#31efff")), 670)
 		_draw_label(str(environment_data.get("name", "NEON DISTRICT")) + "  //  OPERATION %02d" % int(mission_data.get("number", 1)), 145, 241, 14, Color("#d7eaff"), 670)
+	_draw_tutorial_hint()
 
 func _draw_menu_backdrop() -> void:
 	var env_index := int(mission_data.get("environment", 0))
@@ -1132,15 +1349,22 @@ func _draw_touch_controls() -> void:
 	for control in _touch_control_layout():
 		var rect: Rect2 = control.rect
 		var active := _touch(str(control.action))
+		var selected := screen == Screens.CONTROLS and str(control.action) == control_edit_selected
 		var tint := Color(str(character_data.get("color", "#35e8ff")))
-		draw_rect(rect, Color(tint, 0.35 if active else 0.15))
-		draw_rect(rect, Color(tint, 0.9 if active else 0.55), false, 2.0)
+		draw_rect(rect, Color(tint, control_opacity * (0.5 if active else 0.28)))
+		draw_rect(rect, Color(tint, 0.95 if selected else control_opacity), false, 2.0 if selected else 1.5)
+		if selected:
+			draw_rect(rect.grow(4.0), Color("#fff3b0", 0.85), false, 2.0)
 		_draw_label(str(control.label), rect.position.x, rect.position.y + rect.size.y * 0.57, 11 if control.label.length() > 4 else 16, Color("#f1fbff"), rect.size.x)
 
 func _draw_title_screen() -> void:
 	_draw_logo(58)
 	_draw_label("OFFLINE CYBERPUNK RUN // GUN", 110, 165, 15, Color("#b6cde1"), 740)
 	_draw_label("24 OPERATIONS  •  3 HUNTERS  •  12 BOSS TARGETS", 96, 204, 16, Color("#f8d998"), 768)
+	var controls_rect := _controls_entry_rect()
+	draw_rect(controls_rect, Color("#14283d", 0.96))
+	draw_rect(controls_rect, Color("#31efff", 0.72), false, 1.5)
+	_draw_label("TOUCH CONTROL SETUP", controls_rect.position.x, controls_rect.position.y + 24.0, 13, Color("#eafaff"), controls_rect.size.x)
 	var modes := [
 		{"y":276.0, "title":"STORY CAMPAIGN", "detail":"24 OPERATIONS  •  SAVE BETWEEN MISSIONS", "color":"#31efff"},
 		{"y":350.0, "title":"ENDLESS SURVIVAL", "detail":"HOLD THE DISTRICT  •  BEAT YOUR HIGH SCORE", "color":"#ffbf62"},
@@ -1156,6 +1380,38 @@ func _draw_title_screen() -> void:
 		_draw_label(str(card.title), 220, y + 24, 17, tint, 520)
 		_draw_label(str(card.detail), 220, y + 45, 11, Color("#d4e2ef"), 520)
 	_draw_label("TAP A MODE  •  KEYBOARD 1 / 2 / 3", 0, 511, 12, Color("#8fa5bd"), 960)
+
+func _draw_controls_screen() -> void:
+	_draw_menu_backdrop()
+	_draw_label("TOUCH CONTROLS", 100, 70, 25, Color("#31efff"), 760)
+	_draw_label("DRAG A BUTTON TO MOVE IT  •  SELECT THEN USE SIZE BUTTONS", 80, 104, 13, Color("#d8e7f5"), 800)
+	for option in _control_editor_buttons():
+		var rect: Rect2 = option.rect
+		var active := (str(option.action) == "handed" and control_left_handed) or (str(option.action) == "done")
+		var tint := Color("#31efff") if active else Color("#8da8c3")
+		draw_rect(rect, Color(tint, 0.16))
+		draw_rect(rect, Color(tint, 0.7), false, 1.5)
+		var label := "LEFT-HAND ON" if str(option.action) == "handed" and control_left_handed else str(option.label)
+		_draw_label(label, rect.position.x + 4.0, rect.position.y + 26.0, 12, Color("#f1fbff"), rect.size.x - 8.0)
+	_draw_label("SELECTED: %s    BUTTON VISIBILITY: %d%%" % [control_edit_selected.to_upper(), int(control_opacity * 100.0)], 80, 223, 14, Color("#ffdf93"), 800)
+	_draw_label("CHANGES SAVE AUTOMATICALLY", 80, 250, 12, Color("#aebfd3"), 800)
+	_draw_touch_controls()
+	_draw_label("TAP DONE TO RETURN", 80, 408, 12, Color("#8fa5bd"), 800)
+
+func _draw_tutorial_hint() -> void:
+	if not tutorial_active or tutorial_step >= TUTORIAL_STEPS.size():
+		return
+	var prompt: Dictionary = TUTORIAL_STEPS[tutorial_step]
+	var panel := Rect2(258, 125, 444, 104)
+	draw_rect(panel, Color(0.012, 0.022, 0.065, 0.94))
+	draw_rect(panel, Color("#31efff", 0.88), false, 2.0)
+	_draw_label("FIELD TRAINING  //  STEP %d OF %d" % [tutorial_step + 1, TUTORIAL_STEPS.size()], panel.position.x + 8.0, panel.position.y + 23.0, 12, Color("#ffcf78"), panel.size.x - 16.0)
+	_draw_label(str(prompt.title), panel.position.x + 10.0, panel.position.y + 52.0, 20, Color("#31efff"), panel.size.x - 20.0)
+	_draw_label(str(prompt.detail), panel.position.x + 10.0, panel.position.y + 79.0, 13, Color("#e5eff8"), panel.size.x - 20.0)
+	var skip_rect := _tutorial_skip_rect()
+	draw_rect(skip_rect, Color("#18283c", 0.95))
+	draw_rect(skip_rect, Color("#ff668e", 0.82), false, 1.5)
+	_draw_label("SKIP TUTORIAL", skip_rect.position.x + 2.0, skip_rect.position.y + 24.0, 12, Color("#fff3f7"), skip_rect.size.x - 4.0)
 
 func _draw_character_screen() -> void:
 	_draw_logo(42)
