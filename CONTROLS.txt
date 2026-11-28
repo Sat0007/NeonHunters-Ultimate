@@ -1,5 +1,32 @@
-MOVE: A/D or LEFT/RIGHT (desktop), left/right touch controls (Android)
-JUMP: SPACE / W / UP (desktop), JUMP touch control (Android)
-FIRE: J / CTRL (desktop), FIRE touch control (Android)
-GRENADE: K (desktop), BOMB touch control (Android)
-NEXT MISSION / RESTART: ENTER (desktop)
+NEON HUNTERS: ULTIMATE — CONTROLS
+
+MENUS
+Enter / A: select or confirm
+Left / Right: choose hunter or field upgrade
+1 / 2 / 3 on title: Story / Survival / Boss Rush
+
+MOVE
+A / D or Left / Right: move
+Left stick or D-pad: move (controller)
+Left / Right touch pads: move (Android)
+
+JUMP
+Space / W / Up: jump
+Controller A: jump
+JUMP touch button: jump
+
+FIRE
+J / Ctrl: fire
+Controller X: fire
+Hold FIRE touch button: fire
+
+COMBAT
+K: grenade
+Shift: hunter ability
+Q / E: previous / next weapon
+Controller B: grenade; Y: hunter ability; LB / RB: weapon select
+BOMB / SKILL / WEAPON touch buttons: matching action
+
+PAUSE
+Escape / P or controller Start / Android pause button: pause
+Enter / controller A: resume

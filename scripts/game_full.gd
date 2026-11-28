@@ -1,0 +1,1206 @@
+extends Node2D
+
+const Data = preload("res://scripts/game_data.gd")
+const AudioSynth = preload("res://scripts/audio_synth.gd")
+
+const VIEW_W := 960.0
+const VIEW_H := 540.0
+const FLOOR_Y := 432.0
+const GRAVITY := 1520.0
+const SAVE_PATH := "user://neon_hunters.save"
+
+enum Screens { TITLE, CHARACTER, BRIEFING, PLAY, PAUSE, UPGRADE, CLEAR, GAME_OVER }
+
+var screen: int = Screens.TITLE
+var run_mode := "STORY"
+var selected_character := 0
+var campaign_mission := 1
+var boss_rush_index := 0
+var mission_data: Dictionary = {}
+var environment_data: Dictionary = {}
+var character_data: Dictionary = {}
+var player: Dictionary = {}
+var enemies: Array[Dictionary] = []
+var projectiles: Array[Dictionary] = []
+var pickups: Array[Dictionary] = []
+var particles: Array[Dictionary] = []
+var platforms: Array[Dictionary] = []
+var hazards: Array[Dictionary] = []
+var touch_points: Dictionary = {}
+var audio: Node
+
+var world_width := 3600.0
+var camera_x := 0.0
+var score := 0
+var best_score := 0
+var shards := 0
+var wave_number := 0
+var run_time := 0.0
+var survival_spawn_timer := 0.0
+var level_banner := 0.0
+var weapon_switch_cooldown := 0.0
+var jump_was_down := false
+var boss_spawned := false
+var current_upgrade := 0
+var unlocked_mission := 1
+var music_on := true
+
+func _ready() -> void:
+	audio = AudioSynth.new()
+	audio.name = "AudioSynth"
+	add_child(audio)
+	_load_save()
+	get_window().size_changed.connect(queue_redraw)
+	queue_redraw()
+
+func _process(delta: float) -> void:
+	if screen == Screens.PLAY:
+		_update_run(delta)
+	queue_redraw()
+
+func _input(event: InputEvent) -> void:
+	if event is InputEventScreenTouch:
+		var p: Vector2 = event.position * Vector2(VIEW_W, VIEW_H) / get_viewport_rect().size
+		if event.pressed:
+			if screen == Screens.PLAY:
+				var action := _button_at(p)
+				if action != "":
+					touch_points[event.index] = action
+					if action == "pause":
+						_pause_run()
+					elif action in ["grenade", "ability", "weapon"]:
+						_perform_action(action)
+				else:
+					touch_points.erase(event.index)
+			else:
+				_handle_menu_tap(p)
+		else:
+			touch_points.erase(event.index)
+	elif event is InputEventScreenDrag:
+		var p: Vector2 = event.position * Vector2(VIEW_W, VIEW_H) / get_viewport_rect().size
+		var action := _button_at(p)
+		if action == "":
+			touch_points.erase(event.index)
+		else:
+			touch_points[event.index] = action
+	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		var p: Vector2 = event.position * Vector2(VIEW_W, VIEW_H) / get_viewport_rect().size
+		if screen == Screens.PLAY:
+			var action := _button_at(p)
+			if action == "pause":
+				_pause_run()
+			elif action in ["grenade", "ability", "weapon"]:
+				_perform_action(action)
+		else:
+			_handle_menu_tap(p)
+	elif event is InputEventKey and event.pressed and not event.echo:
+		if screen == Screens.PLAY:
+			if event.keycode == KEY_ESCAPE or event.keycode == KEY_P:
+				_pause_run()
+			elif event.keycode == KEY_K:
+				_perform_action("grenade")
+			elif event.keycode == KEY_SHIFT:
+				_perform_action("ability")
+			elif event.keycode == KEY_Q:
+				_perform_action("weapon", -1)
+			elif event.keycode == KEY_E:
+				_perform_action("weapon", 1)
+		elif event.keycode == KEY_LEFT or event.keycode == KEY_A:
+			if screen == Screens.CHARACTER: selected_character = posmod(selected_character - 1, Data.CHARACTERS.size())
+			elif screen == Screens.UPGRADE: current_upgrade = posmod(current_upgrade - 1, 3)
+		elif event.keycode == KEY_RIGHT or event.keycode == KEY_D:
+			if screen == Screens.CHARACTER: selected_character = posmod(selected_character + 1, Data.CHARACTERS.size())
+			elif screen == Screens.UPGRADE: current_upgrade = posmod(current_upgrade + 1, 3)
+		elif event.keycode == KEY_ENTER or event.keycode == KEY_SPACE:
+			_handle_confirm()
+		elif event.keycode == KEY_1 and screen == Screens.TITLE:
+			_choose_mode("STORY")
+		elif event.keycode == KEY_2 and screen == Screens.TITLE:
+			_choose_mode("SURVIVAL")
+		elif event.keycode == KEY_3 and screen == Screens.TITLE:
+			_choose_mode("BOSS RUSH")
+	elif event is InputEventJoypadButton and event.pressed:
+		if screen == Screens.PLAY:
+			match event.button_index:
+				JOY_BUTTON_START:
+					_pause_run()
+				JOY_BUTTON_B:
+					_perform_action("grenade")
+				JOY_BUTTON_Y:
+					_perform_action("ability")
+				JOY_BUTTON_LEFT_SHOULDER:
+					_perform_action("weapon", -1)
+				JOY_BUTTON_RIGHT_SHOULDER:
+					_perform_action("weapon", 1)
+		elif event.button_index == JOY_BUTTON_DPAD_LEFT and screen == Screens.CHARACTER:
+			selected_character = posmod(selected_character - 1, Data.CHARACTERS.size())
+		elif event.button_index == JOY_BUTTON_DPAD_RIGHT and screen == Screens.CHARACTER:
+			selected_character = posmod(selected_character + 1, Data.CHARACTERS.size())
+		elif event.button_index == JOY_BUTTON_DPAD_LEFT and screen == Screens.UPGRADE:
+			current_upgrade = posmod(current_upgrade - 1, 3)
+		elif event.button_index == JOY_BUTTON_DPAD_RIGHT and screen == Screens.UPGRADE:
+			current_upgrade = posmod(current_upgrade + 1, 3)
+		elif event.button_index == JOY_BUTTON_A:
+			_handle_confirm()
+
+func _handle_confirm() -> void:
+	match screen:
+		Screens.TITLE:
+			_choose_mode("STORY")
+		Screens.CHARACTER:
+			_start_selected_mode()
+		Screens.BRIEFING:
+			_begin_mission()
+		Screens.PAUSE:
+			_resume_run()
+		Screens.UPGRADE:
+			_apply_upgrade(current_upgrade)
+		Screens.CLEAR:
+			if run_mode == "STORY": _advance_after_clear()
+			else: _return_to_title()
+		Screens.GAME_OVER:
+			_return_to_title()
+
+func _handle_menu_tap(p: Vector2) -> void:
+	match screen:
+		Screens.TITLE:
+			if p.y >= 292.0 and p.y < 355.0: _choose_mode("STORY")
+			elif p.y >= 356.0 and p.y < 418.0: _choose_mode("SURVIVAL")
+			elif p.y >= 419.0 and p.y < 482.0: _choose_mode("BOSS RUSH")
+		Screens.CHARACTER:
+			if p.y >= 170.0 and p.y < 390.0:
+				selected_character = clampi(int(p.x / (VIEW_W / 3.0)), 0, 2)
+			elif p.y >= 428.0:
+				_start_selected_mode()
+		Screens.BRIEFING:
+			_begin_mission()
+		Screens.PAUSE:
+			if p.y < 345.0: _resume_run()
+			elif p.y < 420.0: _restart_current()
+			else: _return_to_title()
+		Screens.UPGRADE:
+			_apply_upgrade(clampi(int(p.x / (VIEW_W / 3.0)), 0, 2))
+		Screens.CLEAR:
+			if run_mode == "STORY": _advance_after_clear()
+			else: _return_to_title()
+		Screens.GAME_OVER:
+			if p.y > 330.0: _restart_current()
+			else: _return_to_title()
+
+func _choose_mode(mode_name: String) -> void:
+	run_mode = mode_name
+	screen = Screens.CHARACTER
+	if audio: audio.play_sfx("menu")
+
+func _start_selected_mode() -> void:
+	character_data = Data.character(selected_character)
+	score = 0
+	run_time = 0.0
+	player = {"upgrades":{"damage":1.0, "max_hp":0, "speed":0.0}}
+	if run_mode == "STORY":
+		campaign_mission = clampi(unlocked_mission, 1, Data.CAMPAIGN_MISSIONS)
+		if unlocked_mission > Data.CAMPAIGN_MISSIONS:
+			campaign_mission = Data.CAMPAIGN_MISSIONS
+			_finish_run(true)
+			return
+		_prepare_story_mission()
+	elif run_mode == "SURVIVAL":
+		wave_number = 1
+		mission_data = {"number": 1, "title": "ENDLESS NIGHT // WAVE 01", "environment": 0, "boss_index": -1, "enemy_count": 0, "reward": 0}
+		environment_data = Data.environment(0)
+		world_width = VIEW_W
+		_spawn_player()
+		_spawn_survival_wave()
+		screen = Screens.PLAY
+	else:
+		boss_rush_index = 0
+		mission_data = {"number": 1, "title": "BOSS RUSH // TARGET 01", "environment": 0, "boss_index": 0, "enemy_count": 0, "reward": 0}
+		environment_data = Data.environment(0)
+		world_width = VIEW_W
+		_spawn_player()
+		_spawn_boss_rush_target()
+		screen = Screens.PLAY
+
+func _prepare_story_mission() -> void:
+	mission_data = Data.mission(campaign_mission)
+	environment_data = Data.environment(int(mission_data.environment))
+	world_width = float(mission_data.world_width)
+	_spawn_player()
+	_spawn_story_enemies()
+	screen = Screens.BRIEFING
+
+func _spawn_player() -> void:
+	var existing_upgrades: Dictionary = player.get("upgrades", {"damage":1.0, "max_hp":0, "speed":0.0})
+	var max_hp: int = int(character_data.hp) + int(existing_upgrades.get("max_hp", 0))
+	player = {
+		"x": 105.0 if run_mode == "STORY" else VIEW_W * 0.32,
+		"y": FLOOR_Y - 58.0,
+		"vx": 0.0,
+		"vy": 0.0,
+		"w": 28.0,
+		"h": 58.0,
+		"hp": max_hp,
+		"max_hp": max_hp,
+		"face": 1,
+		"grounded": true,
+		"cooldown": 0.0,
+		"grenade_cd": 0.0,
+		"invuln": 0.0,
+		"ability_cd": 0.0,
+		"ability_time": 0.0,
+		"grenades": 3,
+		"weapon": 0,
+		"damage_mult": float(existing_upgrades.get("damage", 1.0)),
+		"speed_bonus": float(existing_upgrades.get("speed", 0.0)),
+		"upgrades": existing_upgrades.duplicate(true)
+	}
+	projectiles.clear()
+	pickups.clear()
+	particles.clear()
+	platforms.clear()
+	hazards.clear()
+	camera_x = 0.0
+	jump_was_down = false
+	level_banner = 2.1
+
+func _spawn_story_enemies() -> void:
+	enemies.clear()
+	var count: int = int(mission_data.enemy_count)
+	var margin := 440.0
+	var spacing := (world_width - margin * 1.5) / float(maxi(1, count - 1))
+	for i in range(count):
+		var x := margin + spacing * i
+		var type_index := (campaign_mission * 3 + i * 7 + int(i / 3)) % Data.ENEMY_NAMES.size()
+		_spawn_enemy(x, type_index, false)
+	var boss_index: int = int(mission_data.boss_index)
+	if boss_index >= 0:
+		_spawn_boss(world_width - 250.0, boss_index)
+		boss_spawned = true
+	else:
+		boss_spawned = false
+	for i in range(3):
+		var px := 820.0 + float(i) * (world_width - 1100.0) / 3.0
+		platforms.append({"x":px, "y":FLOOR_Y - 78.0 - float((i + campaign_mission) % 3) * 30.0, "w":120.0 + float(i % 2) * 40.0})
+	for i in range(3 + campaign_mission % 3):
+		hazards.append({"x":760.0 + float(i) * (world_width - 1100.0) / 4.0, "w":54.0 + float(i % 2) * 18.0, "kind":str(environment_data.hazard)})
+
+func _spawn_enemy(x: float, type_index: int, boss_enemy: bool = false) -> void:
+	var spec: Dictionary = Data.enemy(type_index, int(mission_data.get("number", 1)))
+	enemies.append({
+		"x": x,
+		"y": FLOOR_Y - (68.0 if boss_enemy else 52.0),
+		"start_y": FLOOR_Y - (68.0 if boss_enemy else 52.0),
+		"hp": int(spec.hp),
+		"max_hp": int(spec.hp),
+		"speed": float(spec.speed),
+		"damage": int(spec.damage),
+		"name": str(spec.name),
+		"archetype": str(spec.archetype),
+		"color": str(spec.color),
+		"score": int(spec.score),
+		"fire_rate": float(spec.fire_rate),
+		"attack_timer": randf_range(0.5, 1.4),
+		"face": -1,
+		"boss": false,
+		"dead": false,
+		"phase": randf_range(0.0, TAU),
+		"shield": str(spec.archetype) == "shield"
+	})
+
+func _spawn_boss(x: float, boss_index: int) -> void:
+	var spec: Dictionary = Data.boss(boss_index, int(mission_data.get("number", 1)))
+	enemies.append({
+		"x": x,
+		"y": FLOOR_Y - 112.0,
+		"start_y": FLOOR_Y - 112.0,
+		"hp": int(spec.hp),
+		"max_hp": int(spec.hp),
+		"speed": float(spec.speed),
+		"damage": int(spec.damage),
+		"name": str(spec.name),
+		"archetype": "boss",
+		"color": str(spec.color),
+		"score": 2500,
+		"fire_rate": float(spec.fire_rate),
+		"attack_style": str(spec.attack),
+		"attack_timer": 1.4,
+		"face": -1,
+		"boss": true,
+		"dead": false,
+		"phase": 0.0,
+		"shield": false
+	})
+
+func _spawn_survival_wave() -> void:
+	enemies.clear()
+	projectiles.clear()
+	var env_index := int((wave_number - 1) / 3) % Data.ENVIRONMENTS.size()
+	environment_data = Data.environment(env_index)
+	mission_data.environment = env_index
+	var count: int = mini(18, 4 + wave_number * 2)
+	for i in range(count):
+		var side := 40.0 if i % 2 == 0 else VIEW_W - 70.0
+		var type_index := (wave_number * 5 + i * 3) % Data.ENEMY_NAMES.size()
+		_spawn_enemy(side + randf_range(-12.0, 12.0), type_index)
+		if i % 2 == 0:
+			enemies.back().y -= randf_range(0.0, 120.0) if str(enemies.back().archetype) == "flyer" else 0.0
+	survival_spawn_timer = 2.0
+	mission_data.title = "ENDLESS NIGHT // WAVE %02d" % wave_number
+
+func _spawn_boss_rush_target() -> void:
+	enemies.clear()
+	projectiles.clear()
+	var boss_index: int = boss_rush_index % Data.BOSS_NAMES.size()
+	var env_index := posmod(boss_index, Data.ENVIRONMENTS.size())
+	environment_data = Data.environment(env_index)
+	mission_data.environment = env_index
+	mission_data.boss_index = boss_index
+	mission_data.title = "BOSS RUSH // TARGET %02d" % (boss_rush_index + 1)
+	_spawn_boss(VIEW_W - 190.0, boss_index)
+	boss_spawned = true
+
+func _begin_mission() -> void:
+	screen = Screens.PLAY
+	level_banner = 1.5
+	if audio:
+		audio.play_voice_cue("mission")
+		audio.play_sfx("menu")
+
+func _update_run(delta: float) -> void:
+	run_time += delta
+	level_banner = maxf(0.0, level_banner - delta)
+	weapon_switch_cooldown = maxf(0.0, weapon_switch_cooldown - delta)
+	player.cooldown = maxf(0.0, float(player.cooldown) - delta)
+	player.grenade_cd = maxf(0.0, float(player.grenade_cd) - delta)
+	player.invuln = maxf(0.0, float(player.invuln) - delta)
+	player.ability_cd = maxf(0.0, float(player.ability_cd) - delta)
+	player.ability_time = maxf(0.0, float(player.ability_time) - delta)
+	_update_player(delta)
+	_update_projectiles(delta)
+	_update_enemies(delta)
+	_update_pickups(delta)
+	_update_particles(delta)
+	_update_hazards(delta)
+	if run_mode == "SURVIVAL" and enemies.is_empty():
+		survival_spawn_timer -= delta
+		if survival_spawn_timer <= 0.0:
+			wave_number += 1
+			_spawn_survival_wave()
+	if run_mode == "BOSS RUSH" and enemies.is_empty():
+		survival_spawn_timer -= delta
+		if survival_spawn_timer <= 0.0:
+			boss_rush_index += 1
+			if boss_rush_index >= Data.BOSS_NAMES.size():
+				_finish_run(true)
+			else:
+				_spawn_boss_rush_target()
+				survival_spawn_timer = 1.25
+	if player.hp <= 0:
+		_finish_run(false)
+	if run_mode == "STORY" and float(player.x) >= world_width - 110.0 and enemies.is_empty():
+		_complete_story_mission()
+	if run_mode == "SURVIVAL" and score > best_score:
+		best_score = score
+	if run_mode == "STORY":
+		camera_x = clampf(float(player.x) - VIEW_W * 0.36, 0.0, world_width - VIEW_W)
+	else:
+		camera_x = 0.0
+
+func _update_player(delta: float) -> void:
+	var axis := _read_axis()
+	var jump_down := Input.is_key_pressed(KEY_SPACE) or Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP) or _touch("jump") or _joy_button(JOY_BUTTON_A)
+	var fire_down := Input.is_key_pressed(KEY_J) or Input.is_key_pressed(KEY_CTRL) or _touch("fire") or _joy_button(JOY_BUTTON_X)
+	if axis != 0.0:
+		player.face = int(signf(axis))
+	var speed := float(character_data.speed) + float(player.speed_bonus)
+	player.vx = axis * speed
+	player.x = clampf(float(player.x) + float(player.vx) * delta, 28.0, world_width - 32.0)
+	var previous_bottom: float = float(player.y) + float(player.h)
+	player.vy = float(player.vy) + GRAVITY * delta
+	player.y = float(player.y) + float(player.vy) * delta
+	player.grounded = false
+	if float(player.y) + float(player.h) >= FLOOR_Y:
+		player.y = FLOOR_Y - float(player.h)
+		player.vy = 0.0
+		player.grounded = true
+	for platform in platforms:
+		var px: float = float(platform.x) - camera_x
+		if float(player.vy) >= 0.0 and previous_bottom <= float(platform.y) + 5.0 and float(player.y) + float(player.h) >= float(platform.y):
+			if float(player.x) + float(player.w) > float(platform.x) and float(player.x) < float(platform.x) + float(platform.w):
+				player.y = float(platform.y) - float(player.h)
+				player.vy = 0.0
+				player.grounded = true
+	if jump_down and not jump_was_down and bool(player.grounded):
+		player.vy = float(character_data.jump)
+		player.grounded = false
+		if audio: audio.play_sfx("jump")
+	jump_was_down = jump_down
+	if fire_down:
+		var overdrive := float(player.ability_time) > 0.0 and str(character_data.ability_kind) == "overdrive"
+		_fire_weapon(overdrive)
+	if player.hp <= 0:
+		player.hp = 0
+
+func _read_axis() -> float:
+	var axis := 0.0
+	if Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT) or _touch("left") or _joy_button(JOY_BUTTON_DPAD_LEFT): axis -= 1.0
+	if Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT) or _touch("right") or _joy_button(JOY_BUTTON_DPAD_RIGHT): axis += 1.0
+	for joy in Input.get_connected_joypads():
+		var joy_axis := Input.get_joy_axis(joy, JOY_AXIS_LEFT_X)
+		if absf(joy_axis) > 0.18: axis = joy_axis
+	return clampf(axis, -1.0, 1.0)
+
+func _joy_button(button: int) -> bool:
+	for joy in Input.get_connected_joypads():
+		if Input.is_joy_button_pressed(joy, button): return true
+	return false
+
+func _fire_weapon(overdrive: bool = false) -> void:
+	if float(player.cooldown) > 0.0:
+		return
+	var weapon: Dictionary = Data.weapon(int(player.weapon))
+	var rate: float = float(weapon.rate) * (0.58 if overdrive else 1.0)
+	player.cooldown = maxf(0.065, rate)
+	var pellet_count: int = int(weapon.pellets)
+	for i in range(pellet_count):
+		var centered := float(i) - float(pellet_count - 1) * 0.5
+		var angle := centered * float(weapon.spread)
+		var dir := float(player.face)
+		var vx := dir * float(weapon.speed) * cos(angle)
+		var vy := float(weapon.speed) * sin(angle)
+		projectiles.append({"x":float(player.x) + dir * 23.0, "y":float(player.y) + 23.0, "vx":vx, "vy":vy, "owner":"player", "damage":float(weapon.damage) * float(player.damage_mult), "color":str(weapon.color), "pierce":int(weapon.pierce), "splash":float(weapon.splash), "life":1.6, "grenade":false})
+	_add_particles(float(player.x) + dir * 28.0, float(player.y) + 24.0, str(weapon.color), 2)
+	if audio and randf() < 0.22: audio.play_sfx("shot")
+
+func _throw_grenade() -> void:
+	if int(player.grenades) <= 0 or float(player.grenade_cd) > 0.0:
+		return
+	player.grenades = int(player.grenades) - 1
+	player.grenade_cd = 0.65
+	projectiles.append({"x":float(player.x), "y":float(player.y) + 18.0, "vx":float(player.face) * 330.0, "vy":-430.0, "owner":"player", "damage":125.0 * float(player.damage_mult), "color":"#ff9b38", "pierce":0, "splash":150.0, "life":0.82, "grenade":true})
+	if audio: audio.play_sfx("shot")
+
+func _use_ability() -> void:
+	if float(player.ability_cd) > 0.0:
+		return
+	var kind: String = str(character_data.ability_kind)
+	match kind:
+		"dash":
+			player.x = clampf(float(player.x) + float(player.face) * 195.0, 28.0, world_width - 32.0)
+			player.invuln = 0.42
+			player.ability_cd = 3.8
+			_add_particles(float(player.x), float(player.y) + 25.0, str(character_data.color), 16)
+		"shield":
+			player.ability_time = 3.2
+			player.invuln = 0.25
+			player.ability_cd = 8.0
+		"overdrive":
+			player.ability_time = 4.0
+			player.ability_cd = 9.0
+	if audio: audio.play_sfx("pickup")
+
+func _perform_action(action: String, direction: int = 1) -> void:
+	match action:
+		"grenade": _throw_grenade()
+		"ability": _use_ability()
+		"pause": _pause_run()
+		"weapon":
+			if weapon_switch_cooldown <= 0.0:
+				player.weapon = posmod(int(player.weapon) + direction, Data.WEAPON_NAMES.size())
+				weapon_switch_cooldown = 0.18
+				if audio: audio.play_sfx("menu")
+
+func _update_projectiles(delta: float) -> void:
+	for i in range(projectiles.size() - 1, -1, -1):
+		var bullet: Dictionary = projectiles[i]
+		bullet.x = float(bullet.x) + float(bullet.vx) * delta
+		bullet.y = float(bullet.y) + float(bullet.vy) * delta
+		bullet.life = float(bullet.life) - delta
+		if bool(bullet.grenade):
+			bullet.vy = float(bullet.vy) + GRAVITY * 0.58 * delta
+			if float(bullet.life) <= 0.0 or float(bullet.y) >= FLOOR_Y - 3.0:
+				_explode(float(bullet.x), float(bullet.y), float(bullet.splash), float(bullet.damage))
+				projectiles.remove_at(i)
+				continue
+		if str(bullet.owner) == "player":
+			var hit_index := -1
+			for j in range(enemies.size() - 1, -1, -1):
+				var enemy: Dictionary = enemies[j]
+				if bool(enemy.dead): continue
+				var half_w := 34.0 if bool(enemy.boss) else 20.0
+				var half_h := 48.0 if bool(enemy.boss) else 30.0
+				if absf(float(enemy.x) - float(bullet.x)) < half_w and absf(float(enemy.y) + half_h - float(bullet.y)) < half_h:
+					_damage_enemy(j, float(bullet.damage), signf(float(bullet.vx)))
+					hit_index = j
+					break
+			if hit_index >= 0:
+				if float(bullet.splash) > 0.0:
+					_explode(float(bullet.x), float(bullet.y), float(bullet.splash), float(bullet.damage) * 0.55)
+				if int(bullet.pierce) > 0:
+					bullet.pierce = int(bullet.pierce) - 1
+				else:
+					projectiles.remove_at(i)
+				continue
+		else:
+			if absf(float(bullet.x) - float(player.x) - float(player.w) * 0.5) < 18.0 and absf(float(bullet.y) - float(player.y) - float(player.h) * 0.5) < 24.0:
+				_damage_player(float(bullet.damage))
+				projectiles.remove_at(i)
+				continue
+		if float(bullet.life) <= 0.0 or float(bullet.x) < camera_x - 150.0 or float(bullet.x) > camera_x + VIEW_W + 150.0:
+			projectiles.remove_at(i)
+
+func _update_enemies(delta: float) -> void:
+	for i in range(enemies.size() - 1, -1, -1):
+		var enemy: Dictionary = enemies[i]
+		if bool(enemy.dead):
+			enemies.remove_at(i)
+			continue
+		var dx: float = float(player.x) - float(enemy.x)
+		var archetype: String = str(enemy.archetype)
+		enemy.phase = float(enemy.phase) + delta * (2.5 if archetype == "flyer" else 1.1)
+		if bool(enemy.boss):
+			_update_boss(enemy, dx, delta)
+		else:
+			if archetype in ["runner", "brute", "shield"] and absf(dx) > 44.0:
+				enemy.x = float(enemy.x) + signf(dx) * float(enemy.speed) * delta
+			if archetype == "flyer":
+				enemy.x = float(enemy.x) + signf(dx) * float(enemy.speed) * 0.42 * delta
+				enemy.y = float(enemy.start_y) - 65.0 + sin(float(enemy.phase)) * 22.0
+			enemy.face = int(signf(dx))
+			if archetype in ["gunner", "sniper", "shield", "flyer"]:
+				enemy.attack_timer = float(enemy.attack_timer) - delta
+				if float(enemy.attack_timer) <= 0.0 and absf(dx) < 560.0:
+					_enemy_shoot(enemy, 1)
+					enemy.attack_timer = float(enemy.fire_rate) + randf_range(0.12, 0.52)
+			if absf(dx) < 38.0 and absf(float(player.y) - float(enemy.y)) < 58.0:
+				_damage_player(float(enemy.damage) * delta * 2.4)
+	if player.hp > int(player.max_hp): player.hp = int(player.max_hp)
+
+func _update_boss(boss: Dictionary, dx: float, delta: float) -> void:
+	var phase_two := float(boss.hp) < float(boss.max_hp) * 0.48
+	var hover := 20.0 if phase_two else 0.0
+	var boss_speed := float(boss.speed) * (1.6 if phase_two else 1.0)
+	if str(boss.get("attack_style", "")) == "charge" and float(boss.get("dash_time", 0.0)) > 0.0:
+		boss_speed *= 4.5
+		boss.dash_time = maxf(0.0, float(boss.dash_time) - delta)
+	boss.x = float(boss.x) + signf(dx) * boss_speed * delta
+	boss.x = clampf(float(boss.x), camera_x + 120.0, camera_x + VIEW_W - 70.0) if run_mode != "STORY" else clampf(float(boss.x), world_width * 0.48, world_width - 160.0)
+	boss.y = float(boss.start_y) - hover + sin(float(boss.phase) * (1.3 if phase_two else 0.8)) * (14.0 if phase_two else 8.0)
+	boss.face = int(signf(dx))
+	boss.attack_timer = float(boss.attack_timer) - delta
+	if float(boss.attack_timer) <= 0.0:
+		if str(boss.get("attack_style", "")) == "charge": boss.dash_time = 0.38
+		_enemy_shoot(boss, 3 if phase_two else 2)
+		boss.attack_timer = float(boss.fire_rate) * (0.68 if phase_two else 1.0)
+	if absf(dx) < 58.0 and absf(float(player.y) - float(boss.y)) < 100.0:
+		_damage_player(float(boss.damage) * delta * 1.8)
+
+func _enemy_shoot(enemy: Dictionary, volley: int) -> void:
+	var origin_x: float = float(enemy.x) + (25.0 if int(enemy.face) > 0 else -25.0)
+	var origin_y: float = float(enemy.y) + (43.0 if bool(enemy.boss) else 25.0)
+	var dx := float(player.x) + 14.0 - origin_x
+	var dy := float(player.y) + 25.0 - origin_y
+	var angle := atan2(dy, dx)
+	var speed := 370.0 if bool(enemy.boss) else (440.0 if str(enemy.archetype) == "sniper" else 320.0)
+	var shot_count := volley
+	var shot_spread := 0.16 if bool(enemy.boss) else 0.1
+	if bool(enemy.boss):
+		match str(enemy.get("attack_style", "")):
+			"fan":
+				shot_count = 5 if volley > 2 else 3
+				shot_spread = 0.24
+			"crossfire":
+				shot_count = 4
+				shot_spread = 0.43
+			"burst":
+				shot_count = 6 if volley > 2 else 4
+				shot_spread = 0.075
+			"charge":
+				shot_count = 1
+	for i in range(shot_count):
+		var offset := (float(i) - float(shot_count - 1) * 0.5) * shot_spread
+		projectiles.append({"x":origin_x, "y":origin_y, "vx":cos(angle + offset) * speed, "vy":sin(angle + offset) * speed, "owner":"enemy", "damage":float(enemy.damage), "color":"#ff4e78", "pierce":0, "splash":0.0, "life":2.7, "grenade":false})
+
+func _damage_enemy(index: int, amount: float, shot_direction: float) -> void:
+	if index < 0 or index >= enemies.size(): return
+	var enemy: Dictionary = enemies[index]
+	var damage := amount
+	if bool(enemy.shield) and int(enemy.face) == int(signf(shot_direction)):
+		damage *= 0.42
+	enemy.hp = float(enemy.hp) - damage
+	_add_particles(float(enemy.x), float(enemy.y) + 24.0, str(enemy.color), 4)
+	if float(enemy.hp) <= 0.0 and not bool(enemy.dead):
+		enemy.dead = true
+		score += int(enemy.score)
+		shards += 1 if bool(enemy.boss) else (1 if randf() < 0.28 else 0)
+		_add_particles(float(enemy.x), float(enemy.y) + 24.0, str(enemy.color), 15 if not bool(enemy.boss) else 36)
+		if randf() < (0.32 if bool(enemy.boss) else 0.12):
+			_spawn_pickup(float(enemy.x), float(enemy.y))
+		if bool(enemy.boss):
+			boss_spawned = false
+			if audio: audio.play_voice_cue("clear")
+		if audio: audio.play_sfx("explosion")
+
+func _damage_player(amount: float) -> void:
+	if float(player.invuln) > 0.0 or float(player.ability_time) > 0.0 and str(character_data.ability_kind) == "shield":
+		return
+	player.hp = float(player.hp) - amount
+	player.invuln = 0.48
+	_add_particles(float(player.x) + 12.0, float(player.y) + 24.0, "#ff365f", 8)
+	if audio: audio.play_sfx("hit")
+
+func _explode(x: float, y: float, radius: float, damage: float) -> void:
+	_add_particles(x, y, "#ff9b38", 32)
+	for i in range(enemies.size()):
+		var enemy: Dictionary = enemies[i]
+		if not bool(enemy.dead) and absf(float(enemy.x) - x) <= radius:
+			_damage_enemy(i, damage * (1.0 - absf(float(enemy.x) - x) / maxf(1.0, radius)), signf(float(enemy.x) - x))
+	if audio: audio.play_sfx("explosion")
+
+func _spawn_pickup(x: float, y: float) -> void:
+	var roll := randf()
+	var kind := "weapon" if roll < 0.55 else ("health" if roll < 0.82 else "shard")
+	pickups.append({"x":x, "y":y, "kind":kind, "weapon":randi_range(1, Data.WEAPON_NAMES.size() - 1), "phase":randf_range(0.0, TAU)})
+
+func _update_pickups(delta: float) -> void:
+	for i in range(pickups.size() - 1, -1, -1):
+		var item: Dictionary = pickups[i]
+		item.phase = float(item.phase) + delta * 3.0
+		item.y = float(item.y) + sin(float(item.phase)) * delta * 8.0
+		if absf(float(item.x) - float(player.x)) < 30.0 and absf(float(item.y) - float(player.y)) < 55.0:
+			match str(item.kind):
+				"weapon": player.weapon = int(item.weapon)
+				"health": player.hp = mini(int(player.max_hp), int(player.hp) + 35)
+				"shard": shards += 5
+			if audio: audio.play_sfx("pickup")
+			pickups.remove_at(i)
+
+func _update_hazards(delta: float) -> void:
+	for hazard in hazards:
+		if float(player.x) + float(player.w) * 0.5 >= float(hazard.x) and float(player.x) <= float(hazard.x) + float(hazard.w):
+			if float(player.y) + float(player.h) >= FLOOR_Y - 2.0:
+				_damage_player(12.0 * delta)
+
+func _update_particles(delta: float) -> void:
+	for i in range(particles.size() - 1, -1, -1):
+		var p: Dictionary = particles[i]
+		p.life = float(p.life) - delta
+		p.x = float(p.x) + float(p.vx) * delta
+		p.y = float(p.y) + float(p.vy) * delta
+		p.vy = float(p.vy) + 280.0 * delta
+		if float(p.life) <= 0.0: particles.remove_at(i)
+
+func _add_particles(x: float, y: float, color: String, amount: int) -> void:
+	for i in range(amount):
+		particles.append({"x":x, "y":y, "vx":randf_range(-145.0, 145.0), "vy":randf_range(-180.0, 35.0), "life":randf_range(0.14, 0.46), "color":color, "size":randi_range(2, 5)})
+
+func _complete_story_mission() -> void:
+	score += int(mission_data.reward)
+	unlocked_mission = maxi(unlocked_mission, campaign_mission + 1)
+	if campaign_mission >= Data.CAMPAIGN_MISSIONS:
+		screen = Screens.CLEAR
+		if audio: audio.play_voice_cue("clear")
+	else:
+		current_upgrade = 0
+		screen = Screens.UPGRADE
+	_save_progress()
+
+func _apply_upgrade(index: int) -> void:
+	if not player.has("upgrades"): player.upgrades = {"damage":1.0, "max_hp":0, "speed":0.0}
+	match index:
+		0:
+			player.upgrades.damage = minf(2.5, float(player.upgrades.damage) + 0.12)
+		1:
+			player.upgrades.max_hp = int(player.upgrades.max_hp) + 12
+			player.max_hp = int(player.max_hp) + 12
+			player.hp = int(player.max_hp)
+		2:
+			player.upgrades.speed = minf(80.0, float(player.upgrades.speed) + 12.0)
+	_save_progress()
+	_advance_after_clear()
+
+func _advance_after_clear() -> void:
+	if campaign_mission >= Data.CAMPAIGN_MISSIONS:
+		_return_to_title()
+		return
+	campaign_mission += 1
+	_prepare_story_mission()
+
+func _finish_run(victory: bool) -> void:
+	best_score = maxi(best_score, score)
+	_save_progress()
+	if victory:
+		screen = Screens.CLEAR
+	else:
+		screen = Screens.GAME_OVER
+	if audio:
+		audio.play_voice_cue("clear" if victory else "danger")
+		audio.set_paused(true)
+
+func _pause_run() -> void:
+	if screen != Screens.PLAY: return
+	screen = Screens.PAUSE
+	audio.set_paused(true)
+
+func _resume_run() -> void:
+	if screen != Screens.PAUSE: return
+	screen = Screens.PLAY
+	audio.set_paused(false)
+
+func _restart_current() -> void:
+	if run_mode == "STORY":
+		_prepare_story_mission()
+		screen = Screens.BRIEFING
+	elif run_mode == "SURVIVAL":
+		wave_number = 1
+		world_width = VIEW_W
+		_spawn_player()
+		_spawn_survival_wave()
+		screen = Screens.PLAY
+	else:
+		boss_rush_index = 0
+		_spawn_player()
+		_spawn_boss_rush_target()
+		screen = Screens.PLAY
+	audio.set_paused(false)
+
+func _return_to_title() -> void:
+	screen = Screens.TITLE
+	audio.set_paused(false)
+	touch_points.clear()
+
+func _load_save() -> void:
+	var config := ConfigFile.new()
+	if config.load(SAVE_PATH) != OK: return
+	unlocked_mission = clampi(int(config.get_value("campaign", "unlocked", 1)), 1, Data.CAMPAIGN_MISSIONS + 1)
+	best_score = int(config.get_value("scores", "best", 0))
+	shards = int(config.get_value("wallet", "shards", 0))
+	music_on = bool(config.get_value("settings", "music", true))
+	if audio: audio.set_music_enabled(music_on)
+
+func _save_progress() -> void:
+	var config := ConfigFile.new()
+	config.set_value("campaign", "unlocked", unlocked_mission)
+	config.set_value("scores", "best", best_score)
+	config.set_value("wallet", "shards", shards)
+	config.set_value("settings", "music", music_on)
+	config.save(SAVE_PATH)
+
+func _touch(action: String) -> bool:
+	for key in touch_points:
+		if str(touch_points[key]) == action: return true
+	return false
+
+func _button_at(p: Vector2) -> String:
+	if p.y < 420.0:
+		if p.x > 812.0 and p.y < 68.0: return "pause"
+		if p.x > 740.0 and p.y < 70.0: return "weapon"
+		return ""
+	if p.x < 100.0: return "left"
+	if p.x < 190.0: return "right"
+	if p.x > 890.0: return "ability"
+	if p.x > 805.0: return "fire"
+	if p.x > 725.0: return "weapon"
+	if p.x > 645.0: return "jump"
+	if p.x > 560.0: return "grenade"
+	return ""
+
+func _draw() -> void:
+	if screen == Screens.PLAY or screen == Screens.PAUSE:
+		_draw_stage()
+	else:
+		_draw_menu_backdrop()
+	match screen:
+		Screens.TITLE: _draw_title_screen()
+		Screens.CHARACTER: _draw_character_screen()
+		Screens.BRIEFING: _draw_briefing_screen()
+		Screens.PLAY: pass
+		Screens.PAUSE: _draw_pause_screen()
+		Screens.UPGRADE: _draw_upgrade_screen()
+		Screens.CLEAR: _draw_clear_screen()
+		Screens.GAME_OVER: _draw_game_over_screen()
+
+func _draw_stage() -> void:
+	_draw_background()
+	_draw_world()
+	_draw_pickups()
+	_draw_projectiles()
+	_draw_enemies()
+	_draw_player()
+	_draw_particles()
+	_draw_hud()
+	_draw_touch_controls()
+	if level_banner > 0.0:
+		var alpha := minf(0.86, level_banner)
+		draw_rect(Rect2(130, 175, 700, 94), Color(0.015, 0.025, 0.075, alpha))
+		_draw_label(str(mission_data.get("title", "NEON HUNTERS")), 145, 210, 23, Color(environment_data.get("neon", "#31efff")), 670)
+		_draw_label(str(environment_data.get("name", "NEON DISTRICT")) + "  //  OPERATION %02d" % int(mission_data.get("number", 1)), 145, 241, 14, Color("#d7eaff"), 670)
+
+func _draw_menu_backdrop() -> void:
+	var sky := Color("#080b20")
+	var neon := Color("#31efff")
+	if not environment_data.is_empty():
+		sky = Color(str(environment_data.get("sky", "#080b20")))
+		neon = Color(str(environment_data.get("neon", "#31efff")))
+	draw_rect(Rect2(0, 0, VIEW_W, VIEW_H), sky)
+	for i in range(22):
+		var x := float(i * 51)
+		var h := 58.0 + float((i * 73 + 37) % 170)
+		var shade := Color(str(environment_data.get("far", "#111a38"))) if not environment_data.is_empty() else Color("#111a38")
+		draw_rect(Rect2(x, 385.0 - h, 42.0, h), shade)
+		if i % 2 == 0:
+			draw_rect(Rect2(x + 7.0, 402.0 - h, 3, 28), Color(neon, 0.65))
+			draw_rect(Rect2(x + 19.0, 415.0 - h, 4, 18), Color("#ff477e", 0.6))
+	draw_rect(Rect2(0, 385, VIEW_W, 155), Color("#0b1020"))
+	for i in range(25):
+		var x := float(i * 44)
+		draw_line(Vector2(x, 390), Vector2(x - 80, 540), Color(neon, 0.12), 2.0)
+	for i in range(70):
+		var x := float((i * 137 + 29) % 950)
+		var y := float((i * 71 + 43) % 330)
+		draw_rect(Rect2(x, y, 2, 2), Color(neon, 0.28 + float(i % 4) * 0.12))
+
+func _draw_background() -> void:
+	var sky := Color(str(environment_data.get("sky", "#080b20")))
+	var far := Color(str(environment_data.get("far", "#111a38")))
+	var near := Color(str(environment_data.get("near", "#1d2850")))
+	var neon := Color(str(environment_data.get("neon", "#31efff")))
+	draw_rect(Rect2(0, 0, VIEW_W, VIEW_H), sky)
+	for i in range(28):
+		var x := float((i * 173 + 61) % 950)
+		var y := float((i * 89 + 27) % 250)
+		draw_rect(Rect2(x, y, 2, 2), Color("#dbefff", 0.22 + float(i % 5) * 0.12))
+	draw_circle(Vector2(782, 102), 72, Color(neon, 0.055))
+	draw_circle(Vector2(782, 102), 48, Color(neon, 0.11))
+	for i in range(21):
+		var world_x := float(i * 126)
+		var x := world_x - camera_x * 0.22
+		while x < -140.0: x += 2646.0
+		var h := 92.0 + float((i * 47 + int(mission_data.get("environment", 0)) * 31) % 148)
+		var w := 76.0 + float((i * 17) % 42)
+		draw_rect(Rect2(x, FLOOR_Y - h - 20, w, h), far)
+		draw_rect(Rect2(x + 8, FLOOR_Y - h - 22, 5, 4), Color(neon, 0.7))
+		for row in range(4):
+			for col in range(3):
+				if (i + row * 2 + col) % 3 != 0:
+					var window_color := neon if (i + row + col) % 4 == 0 else Color("#ff477e")
+					draw_rect(Rect2(x + 10 + col * 19, FLOOR_Y - h + 8 + row * 23, 6, 9), Color(window_color, 0.44))
+	var skyline_shift := fposmod(camera_x * 0.42, 92.0)
+	for i in range(14):
+		var x := float(i * 92) - skyline_shift
+		var h := 60.0 + float((i * 63 + 41) % 115)
+		draw_rect(Rect2(x, FLOOR_Y - h, 84, h), near)
+		draw_rect(Rect2(x + 9, FLOOR_Y - h + 14, 4, h - 23), Color(neon, 0.48))
+		if i % 3 == 1:
+			draw_rect(Rect2(x + 25, FLOOR_Y - h + 25, 45, 4), Color("#ff477e", 0.72))
+
+func _draw_world() -> void:
+	var ground := Color(str(environment_data.get("ground", "#111322")))
+	var neon := Color(str(environment_data.get("neon", "#31efff")))
+	var accent := Color(str(environment_data.get("accent", "#ff477e")))
+	draw_rect(Rect2(0, FLOOR_Y, VIEW_W, VIEW_H - FLOOR_Y), ground)
+	draw_rect(Rect2(0, FLOOR_Y - 11, VIEW_W, 11), Color("#202d44"))
+	draw_rect(Rect2(0, FLOOR_Y - 4, VIEW_W, 3), neon)
+	for i in range(28):
+		var x := float(i * 42) - fposmod(camera_x, 42.0)
+		draw_line(Vector2(x, FLOOR_Y + 12), Vector2(x - 48, VIEW_H), Color(neon, 0.21), 2.0)
+	for i in range(13):
+		var x := float(i * 84) - fposmod(camera_x * 0.74, 84.0)
+		draw_rect(Rect2(x, FLOOR_Y + 27, 42, 3), Color(accent, 0.3))
+	for platform in platforms:
+		var x: float = float(platform.x) - camera_x
+		var y: float = float(platform.y)
+		if x > -200 and x < VIEW_W + 100:
+			draw_rect(Rect2(x, y, float(platform.w), 12), Color("#26364c"))
+			draw_rect(Rect2(x, y, float(platform.w), 3), neon)
+	for hazard in hazards:
+		var x: float = float(hazard.x) - camera_x
+		var w: float = float(hazard.w)
+		if x > -100 and x < VIEW_W + 100:
+			draw_rect(Rect2(x, FLOOR_Y - 8, w, 8), accent)
+			for stripe in range(4):
+				draw_line(Vector2(x + stripe * 16, FLOOR_Y), Vector2(x + stripe * 16 + 8, FLOOR_Y - 8), Color("#fff1c9"), 2.0)
+	if run_mode == "STORY":
+		var exit_x := world_width - camera_x - 88.0
+		if exit_x > -40.0 and exit_x < VIEW_W + 40.0:
+			draw_rect(Rect2(exit_x - 8, FLOOR_Y - 109, 38, 108), Color(neon, 0.13))
+			draw_rect(Rect2(exit_x + 5, FLOOR_Y - 105, 8, 105), Color(neon, 0.8))
+			draw_rect(Rect2(exit_x - 9, FLOOR_Y - 111, 37, 7), neon)
+
+func _draw_player() -> void:
+	if player.is_empty(): return
+	var x: float = float(player.x) - camera_x
+	var y: float = float(player.y)
+	if x < -60 or x > VIEW_W + 60: return
+	if float(player.invuln) > 0.0 and int(Time.get_ticks_msec() / 90) % 2 == 0: return
+	var suit := Color(str(character_data.get("color", "#35e8ff")))
+	var accent := Color(str(character_data.get("accent", "#e8fbff")))
+	var face := int(player.face)
+	draw_rect(Rect2(x - 13, y + 7, 26, 29), Color("#182237"))
+	draw_rect(Rect2(x - 11, y + 13, 22, 19), suit)
+	draw_rect(Rect2(x - 9, y - 8, 19, 21), Color("#dba981"))
+	draw_rect(Rect2(x - 13, y - 12, 27, 9), Color("#222b43"))
+	draw_rect(Rect2(x - 10, y - 2, 20, 5), accent)
+	draw_rect(Rect2(x - 15, y + 10, 30, 5), Color("#29354b"))
+	draw_rect(Rect2(x - 9, y + 37, 7, 17), Color("#38465f"))
+	draw_rect(Rect2(x + 2, y + 37, 7, 17), Color("#38465f"))
+	draw_rect(Rect2(x - 12, y + 52, 13, 6), accent)
+	draw_rect(Rect2(x + 1, y + 52, 13, 6), accent)
+	draw_rect(Rect2(x + (10 if face > 0 else -28), y + 18, 23, 5), Color("#9eafc4"))
+	draw_rect(Rect2(x + (29 if face > 0 else -31), y + 17, 7, 7), Color("#d8faff"))
+	if float(player.ability_time) > 0.0 and str(character_data.get("ability_kind", "")) == "shield":
+		draw_arc(Vector2(x, y + 28), 31.0, 0.0, TAU, 28, Color(suit, 0.85), 3.0)
+
+func _draw_enemies() -> void:
+	for enemy in enemies:
+		if bool(enemy.dead): continue
+		var x: float = float(enemy.x) - camera_x
+		if x < -100 or x > VIEW_W + 100: continue
+		var y: float = float(enemy.y)
+		var boss: bool = bool(enemy.boss)
+		var color := Color(str(enemy.color))
+		var phase := sin(float(enemy.phase)) * 2.0
+		var w := 72.0 if boss else 30.0
+		var h := 90.0 if boss else 50.0
+		var body_y := y + (15.0 if boss else 8.0)
+		if boss:
+			draw_rect(Rect2(x - 45, y + 18 + phase, 90, 75), Color("#202136"))
+			draw_rect(Rect2(x - 50, y + 6 + phase, 100, 26), color)
+			draw_rect(Rect2(x - 34, y - 2 + phase, 68, 18), Color("#39415a"))
+			draw_rect(Rect2(x - 24, y + 35 + phase, 48, 8), Color("#ffdf80"))
+			draw_rect(Rect2(x - 46, y + 83 + phase, 30, 10), Color("#35394f"))
+			draw_rect(Rect2(x + 16, y + 83 + phase, 30, 10), Color("#35394f"))
+			draw_rect(Rect2(x - 59, y + 35, 14, 34), color)
+			draw_rect(Rect2(x + 45, y + 35, 14, 34), color)
+			_draw_label(str(enemy.name), x - 130, y - 17, 12, Color("#ffe5a6"), 260)
+		else:
+			match str(enemy.archetype):
+				"flyer":
+					draw_rect(Rect2(x - 15, body_y + phase, 30, 24), color)
+					draw_rect(Rect2(x - 25, body_y + 4 + phase, 11, 7), Color("#9feeff"))
+					draw_rect(Rect2(x + 14, body_y + 4 + phase, 11, 7), Color("#9feeff"))
+				"brute":
+					draw_rect(Rect2(x - 20, body_y - 3, 40, 45), color)
+					draw_rect(Rect2(x - 25, body_y + 7, 50, 12), Color("#384256"))
+				"shield":
+					draw_rect(Rect2(x - 15, body_y, 30, 42), color)
+					draw_rect(Rect2(x - 23, body_y + 3, 9, 37), Color("#b7cbd9"))
+				_:
+					draw_rect(Rect2(x - 14, body_y, 28, 40), color)
+					draw_rect(Rect2(x - 17, body_y - 8, 34, 16), Color("#34374f"))
+				draw_rect(Rect2(x - 10, body_y - 3, 20, 4), Color("#ffd6e5"))
+				draw_rect(Rect2(x - 13, body_y + 37, 9, 12), Color("#262d42"))
+				draw_rect(Rect2(x + 4, body_y + 37, 9, 12), Color("#262d42"))
+		var hp_y := y - (13.0 if boss else 13.0)
+		draw_rect(Rect2(x - w * 0.5, hp_y, w, 5), Color("#371d32"))
+		draw_rect(Rect2(x - w * 0.5, hp_y, w * clampf(float(enemy.hp) / maxf(1.0, float(enemy.max_hp)), 0.0, 1.0), 5), Color("#ff477e"))
+
+func _draw_projectiles() -> void:
+	for bullet in projectiles:
+		var x: float = float(bullet.x) - camera_x
+		var y: float = float(bullet.y)
+		var tint := Color(str(bullet.color))
+		if bool(bullet.grenade):
+			draw_circle(Vector2(x, y), 7, tint)
+			draw_circle(Vector2(x, y), 12, Color(tint, 0.22))
+		else:
+			var width := 12.0 if str(bullet.owner) == "enemy" else 18.0
+			draw_rect(Rect2(x - width * 0.5, y - 3, width, 6), tint)
+			draw_rect(Rect2(x - width * 0.5 - 5, y - 1, width + 8, 2), Color(tint, 0.3))
+
+func _draw_pickups() -> void:
+	for item in pickups:
+		var x: float = float(item.x) - camera_x
+		var y: float = float(item.y)
+		var tint := Color("#67f7ff")
+		if str(item.kind) == "health": tint = Color("#7dff9c")
+		elif str(item.kind) == "shard": tint = Color("#ffcf61")
+		draw_rect(Rect2(x - 10, y - 10, 20, 20), Color(tint, 0.18))
+		draw_rect(Rect2(x - 5, y - 8, 10, 16), tint)
+		draw_rect(Rect2(x - 8, y - 5, 16, 10), tint)
+
+func _draw_particles() -> void:
+	for p in particles:
+		var tint := Color(str(p.color))
+		draw_rect(Rect2(float(p.x) - camera_x, float(p.y), float(p.size), float(p.size)), Color(tint, clampf(float(p.life) * 2.5, 0.0, 1.0)))
+
+func _draw_hud() -> void:
+	var neon := Color(str(environment_data.get("neon", "#31efff")))
+	var hp_ratio := clampf(float(player.hp) / maxf(1.0, float(player.max_hp)), 0.0, 1.0)
+	draw_rect(Rect2(13, 12, 300, 76), Color(0.015, 0.025, 0.07, 0.88))
+	_draw_label("%s  //  %03d / %03d HP" % [str(character_data.get("name", "HUNTER")), int(player.hp), int(player.max_hp)], 25, 34, 13, Color("#eafaff"), 275)
+	draw_rect(Rect2(25, 43, 268, 12), Color("#382439"))
+	draw_rect(Rect2(25, 43, 268.0 * hp_ratio, 12), Color("#ff477e"))
+	draw_rect(Rect2(25, 43, 268.0 * hp_ratio, 3), Color("#ff9cae"))
+	_draw_label("SCORE %07d" % score, 25, 75, 13, Color("#ffe7ae"), 140)
+	_draw_label("SHARDS %03d" % shards, 170, 75, 13, Color("#ffc65e"), 125)
+	draw_rect(Rect2(326, 12, 310, 48), Color(0.015, 0.025, 0.07, 0.82))
+	var weapon := Data.weapon(int(player.weapon))
+	_draw_label(str(weapon.name), 340, 33, 15, Color(str(weapon.color)), 280)
+	_draw_label("Q / E  •  %02d OF 25" % (int(player.weapon) + 1), 340, 52, 11, Color("#c5d5e6"), 280)
+	draw_rect(Rect2(660, 12, 205, 48), Color(0.015, 0.025, 0.07, 0.82))
+	_draw_label(str(environment_data.get("name", "NEON DISTRICT")), 671, 32, 12, neon, 182)
+	var mission_hint := "WAVE %02d" % wave_number if run_mode == "SURVIVAL" else ("BOSS %02d / 12" % (boss_rush_index + 1) if run_mode == "BOSS RUSH" else "OP %02d / 24" % campaign_mission)
+	_draw_label(mission_hint, 671, 51, 12, Color("#fff0c6"), 180)
+	draw_rect(Rect2(879, 12, 67, 48), Color(0.015, 0.025, 0.07, 0.88))
+	draw_rect(Rect2(883, 16, 59, 40), Color("#1b2940"))
+	_draw_label("Ⅱ", 884, 43, 21, neon, 58)
+	_draw_label("GRENADES %d" % int(player.grenades), 18, 109, 12, Color("#ffbd65"), 150)
+	if run_mode == "STORY":
+		var progress := clampf(float(player.x) / maxf(1.0, world_width), 0.0, 1.0)
+		draw_rect(Rect2(735, 66, 210, 7), Color("#35253c"))
+		draw_rect(Rect2(735, 66, 210.0 * progress, 7), neon)
+		_draw_label("DISTRICT %d%%" % int(progress * 100), 735, 89, 11, Color("#d8e7f5"), 210)
+	for enemy in enemies:
+		if bool(enemy.boss) and not bool(enemy.dead):
+			draw_rect(Rect2(285, 99, 390, 9), Color("#3b2435"))
+			draw_rect(Rect2(285, 99, 390.0 * clampf(float(enemy.hp) / maxf(1.0, float(enemy.max_hp)), 0.0, 1.0), 9), Color("#ff477e"))
+			_draw_label(str(enemy.name), 285, 94, 11, Color("#ffe7ae"), 390)
+			break
+
+func _draw_touch_controls() -> void:
+	var controls := [
+		{"rect":Rect2(20, 440, 72, 74), "label":"◀", "action":"left"},
+		{"rect":Rect2(99, 440, 72, 74), "label":"▶", "action":"right"},
+		{"rect":Rect2(552, 452, 66, 62), "label":"BOMB", "action":"grenade"},
+		{"rect":Rect2(624, 432, 78, 82), "label":"JUMP", "action":"jump"},
+		{"rect":Rect2(710, 420, 91, 94), "label":"FIRE", "action":"fire"},
+		{"rect":Rect2(809, 440, 89, 74), "label":"WEAPON", "action":"weapon"},
+		{"rect":Rect2(906, 440, 42, 74), "label":"SKILL", "action":"ability"}
+	]
+	for control in controls:
+		var rect: Rect2 = control.rect
+		var active := _touch(str(control.action))
+		var tint := Color(str(character_data.get("color", "#35e8ff")))
+		draw_rect(rect, Color(tint, 0.35 if active else 0.15))
+		draw_rect(rect, Color(tint, 0.9 if active else 0.55), false, 2.0)
+		_draw_label(str(control.label), rect.position.x, rect.position.y + rect.size.y * 0.57, 11 if control.label.length() > 4 else 16, Color("#f1fbff"), rect.size.x)
+
+func _draw_title_screen() -> void:
+	_draw_logo(58)
+	_draw_label("OFFLINE CYBERPUNK RUN // GUN", 110, 165, 15, Color("#b6cde1"), 740)
+	_draw_label("24 OPERATIONS  •  3 HUNTERS  •  12 BOSS TARGETS", 96, 204, 16, Color("#f8d998"), 768)
+	var modes := [
+		{"y":276.0, "title":"STORY CAMPAIGN", "detail":"24 OPERATIONS  •  SAVE BETWEEN MISSIONS", "color":"#31efff"},
+		{"y":350.0, "title":"ENDLESS SURVIVAL", "detail":"HOLD THE DISTRICT  •  BEAT YOUR HIGH SCORE", "color":"#ffbf62"},
+		{"y":424.0, "title":"BOSS RUSH", "detail":"12 UNIQUE TARGETS  •  NO BREATHERS", "color":"#ff5a91"}
+	]
+	for i in range(modes.size()):
+		var card: Dictionary = modes[i]
+		var y: float = float(card.y)
+		var tint := Color(str(card.color))
+		draw_rect(Rect2(205, y, 550, 58), Color(0.015, 0.025, 0.07, 0.9))
+		draw_rect(Rect2(205, y, 5, 58), tint)
+		draw_rect(Rect2(205, y, 550, 58), Color(tint, 0.55), false, 2.0)
+		_draw_label(str(card.title), 220, y + 24, 17, tint, 520)
+		_draw_label(str(card.detail), 220, y + 45, 11, Color("#d4e2ef"), 520)
+	_draw_label("TAP A MODE  •  KEYBOARD 1 / 2 / 3", 0, 511, 12, Color("#8fa5bd"), 960)
+
+func _draw_character_screen() -> void:
+	_draw_logo(42)
+	_draw_label("CHOOSE YOUR HUNTER  //  %s MODE" % run_mode, 120, 135, 16, Color("#d8e7f5"), 720)
+	for i in range(Data.CHARACTERS.size()):
+		var spec: Dictionary = Data.character(i)
+		var x := 66.0 + float(i) * 281.0
+		var selected := i == selected_character
+		var tint := Color(str(spec.color))
+		draw_rect(Rect2(x, 171, 260, 224), Color(0.02, 0.03, 0.085, 0.92))
+		draw_rect(Rect2(x, 171, 260, 224), Color(tint, 0.95 if selected else 0.4), false, 2.0 if selected else 1.0)
+		_draw_character_sprite(x + 130, 207, tint, Color(str(spec.accent)), i)
+		_draw_label(str(spec.name), x + 8, 310, 22, tint, 244)
+		_draw_label(str(spec.role), x + 8, 337, 11, Color("#d8e7f5"), 244)
+		_draw_label(str(spec.ability), x + 8, 366, 13, Color("#ffdf93"), 244)
+		_draw_label("HP %d     SPEED %d" % [int(spec.hp), int(float(spec.speed))], x + 8, 386, 12, Color("#adbed0"), 244)
+	_draw_label("TAP A HUNTER TO SELECT  •  TAP DEPLOY TO START", 80, 451, 14, Color("#d8e7f5"), 800)
+	draw_rect(Rect2(335, 465, 290, 47), Color("#13253b"))
+	draw_rect(Rect2(335, 465, 290, 47), Color("#31efff", 0.76), false, 2.0)
+	_draw_label("DEPLOY  //  ENTER", 335, 495, 16, Color("#eafaff"), 290)
+
+func _draw_briefing_screen() -> void:
+	_draw_stage()
+	draw_rect(Rect2(88, 114, 784, 316), Color(0.015, 0.025, 0.07, 0.94))
+	draw_rect(Rect2(88, 114, 784, 316), Color(str(environment_data.get("neon", "#31efff")), 0.8), false, 2.0)
+	_draw_label("MISSION BRIEF  //  %02d OF 24" % campaign_mission, 125, 159, 16, Color("#ffcf78"), 710)
+	_draw_label(str(mission_data.title), 125, 204, 27, Color(str(environment_data.get("neon", "#31efff"))), 710)
+	_draw_label(str(environment_data.name) + "  •  " + str(environment_data.hazard.to_upper()) + " HAZARD ZONE", 125, 239, 14, Color("#d8e7f5"), 710)
+	_draw_label("Recover the signal core. Leave no hunter behind.", 125, 284, 17, Color("#f4e7c8"), 710)
+	_draw_label("HOSTILES  %02d      BOSS  %s" % [int(mission_data.enemy_count), str(Data.BOSS_NAMES[int(mission_data.boss_index)]) if int(mission_data.boss_index) >= 0 else "NONE"], 125, 328, 13, Color("#ff779a"), 710)
+	_draw_label("MOVE  •  JUMP  •  FIRE  •  SWAP WEAPONS  •  USE YOUR HUNTER SKILL", 125, 359, 12, Color("#aebfd3"), 710)
+	draw_rect(Rect2(342, 378, 276, 36), Color("#14283d"))
+	_draw_label("TAP TO DROP IN", 342, 402, 14, Color("#e9fbff"), 276)
+
+func _draw_pause_screen() -> void:
+	draw_rect(Rect2(280, 130, 400, 300), Color(0.015, 0.025, 0.07, 0.96))
+	draw_rect(Rect2(280, 130, 400, 300), Color("#31efff", 0.85), false, 2.0)
+	_draw_label("RUN PAUSED", 300, 194, 28, Color("#31efff"), 360)
+	_draw_label("TAP TO RESUME", 300, 254, 18, Color("#f4e7c8"), 360)
+	_draw_label("TAP MID SCREEN TO RESTART", 300, 312, 14, Color("#ffcf78"), 360)
+	_draw_label("TAP LOWER PANEL TO EXIT TO TITLE", 300, 363, 12, Color("#aebfd3"), 360)
+
+func _draw_upgrade_screen() -> void:
+	_draw_menu_backdrop()
+	_draw_label("DISTRICT SECURED", 120, 94, 28, Color("#31efff"), 720)
+	_draw_label("MISSION %02d COMPLETE  •  CHOOSE ONE FIELD UPGRADE" % campaign_mission, 110, 135, 15, Color("#f4e7c8"), 740)
+	var upgrades := [
+		{"title":"OVERCHARGE", "detail":"Weapon damage +12%", "icon":"DMG", "color":"#ff6a91"},
+		{"title":"HARDENED CORE", "detail":"Maximum HP +12", "icon":"HP+", "color":"#66f0ff"},
+		{"title":"AFTERBURNER", "detail":"Movement speed +12", "icon":"SPD", "color":"#ffd068"}
+	]
+	for i in range(upgrades.size()):
+		var card: Dictionary = upgrades[i]
+		var x := 61.0 + float(i) * 282.0
+		var tint := Color(str(card.color))
+		draw_rect(Rect2(x, 190, 268, 194), Color(0.015, 0.025, 0.07, 0.92))
+		draw_rect(Rect2(x, 190, 268, 194), Color(tint, 0.9 if i == current_upgrade else 0.38), false, 2.0 if i == current_upgrade else 1.0)
+		_draw_label(str(card.icon), x + 8, 263, 32, tint, 252)
+		_draw_label(str(card.title), x + 8, 307, 16, tint, 252)
+		_draw_label(str(card.detail), x + 8, 337, 13, Color("#d8e7f5"), 252)
+		_draw_label("TAP TO TAKE", x + 8, 365, 11, Color("#aebfd3"), 252)
+	_draw_label("CHOOSE ONE  •  PROGRESS SAVES AUTOMATICALLY", 80, 437, 13, Color("#d8e7f5"), 800)
+
+func _draw_clear_screen() -> void:
+	_draw_menu_backdrop()
+	if run_mode == "STORY" and campaign_mission >= Data.CAMPAIGN_MISSIONS:
+		_draw_logo(91)
+		_draw_label("ALL 24 OPERATIONS CLEARED", 110, 223, 23, Color("#ffcf78"), 740)
+		_draw_label("THE NEON DISTRICT IS YOURS.  HUNTERS, STAND DOWN.", 90, 270, 15, Color("#d8e7f5"), 780)
+		_draw_label("TAP TO RETURN TO BASE", 100, 365, 16, Color("#31efff"), 760)
+	else:
+		_draw_logo(99)
+		_draw_label("BOSS RUSH COMPLETE", 100, 226, 25, Color("#ffcf78"), 760)
+		_draw_label("12 TARGETS DOWN  •  FINAL SCORE %07d" % score, 100, 275, 16, Color("#d8e7f5"), 760)
+		_draw_label("TAP TO RETURN TO BASE", 100, 365, 16, Color("#31efff"), 760)
+
+func _draw_game_over_screen() -> void:
+	_draw_menu_backdrop()
+	_draw_label("HUNTER SIGNAL LOST", 110, 175, 29, Color("#ff557b"), 740)
+	_draw_label("%s  //  SCORE %07d" % [run_mode, score], 100, 229, 17, Color("#f4e7c8"), 760)
+	_draw_label("BEST FIELD SCORE  %07d" % best_score, 100, 267, 14, Color("#aebfd3"), 760)
+	_draw_label("TAP UPPER PANEL TO RETURN  •  TAP LOWER PANEL TO RETRY", 80, 363, 13, Color("#31efff"), 800)
+
+func _draw_character_sprite(center_x: float, top_y: float, tint: Color, accent: Color, variant: int) -> void:
+	draw_rect(Rect2(center_x - 30, top_y + 32, 60, 62), Color("#192439"))
+	draw_rect(Rect2(center_x - 26, top_y + 43, 52, 39), tint)
+	draw_rect(Rect2(center_x - 22, top_y + 4, 44, 40), Color("#dca982"))
+	draw_rect(Rect2(center_x - 30, top_y, 60, 16), Color("#29344c"))
+	draw_rect(Rect2(center_x - 23, top_y + 25, 46, 8), accent)
+	draw_rect(Rect2(center_x - 37, top_y + 44, 12, 40), Color("#34435c"))
+	draw_rect(Rect2(center_x + 25, top_y + 44, 12, 40), Color("#34435c"))
+	draw_rect(Rect2(center_x - 26, top_y + 81, 18, 24), Color("#303e56"))
+	draw_rect(Rect2(center_x + 8, top_y + 81, 18, 24), Color("#303e56"))
+	if variant == 1:
+		draw_rect(Rect2(center_x - 42, top_y + 37, 10, 61), accent)
+	elif variant == 2:
+		draw_rect(Rect2(center_x - 12, top_y + 12, 24, 15), accent)
+	draw_rect(Rect2(center_x + 26, top_y + 54, 53, 11), Color("#a6b9cb"))
+	draw_rect(Rect2(center_x + 68, top_y + 52, 15, 15), accent)
+
+func _draw_logo(y: float) -> void:
+	draw_rect(Rect2(102, y - 32, 756, 88), Color(0.015, 0.025, 0.07, 0.88))
+	draw_rect(Rect2(102, y - 32, 756, 4), Color("#31efff"))
+	draw_rect(Rect2(102, y + 52, 756, 3), Color("#ff477e"))
+	_draw_label("NEON HUNTERS", 118, y + 8, 37, Color("#e7fbff"), 724)
+	_draw_label("ULTIMATE", 118, y + 43, 15, Color("#ff6a91"), 724)
+
+func _draw_label(text: String, x: float, y: float, size: int, color: Color, width: float = 900.0) -> void:
+	draw_string(ThemeDB.fallback_font, Vector2(x, y), text, HORIZONTAL_ALIGNMENT_CENTER, width, size, color)

@@ -1,0 +1,141 @@
+extends Node
+
+const SAMPLE_RATE := 22050
+var music_player: AudioStreamPlayer
+var music_enabled := true
+
+func _ready() -> void:
+	music_player = AudioStreamPlayer.new()
+	music_player.volume_db = -15.0
+	add_child(music_player)
+	music_player.stream = _make_music()
+	if music_enabled:
+		music_player.play()
+
+func set_paused(paused: bool) -> void:
+	if paused:
+		music_player.stream_paused = true
+	else:
+		music_player.stream_paused = false
+		if not music_player.playing and music_enabled:
+			music_player.play()
+
+func set_music_enabled(enabled: bool) -> void:
+	music_enabled = enabled
+	if enabled and not music_player.playing:
+		music_player.play()
+	elif not enabled:
+		music_player.stop()
+
+func play_sfx(kind: String) -> void:
+	var frequency := 620.0
+	var duration := 0.11
+	var wave := 0
+	match kind:
+		"shot":
+			frequency = 960.0
+			duration = 0.055
+			wave = 1
+		"jump":
+			frequency = 430.0
+			duration = 0.16
+		"hit":
+			frequency = 160.0
+			duration = 0.12
+			wave = 2
+		"explosion":
+			frequency = 84.0
+			duration = 0.30
+			wave = 2
+		"pickup":
+			frequency = 780.0
+			duration = 0.18
+		"boss":
+			frequency = 112.0
+			duration = 0.42
+			wave = 1
+		"menu":
+			frequency = 520.0
+			duration = 0.075
+	var player := AudioStreamPlayer.new()
+	player.volume_db = -7.0
+	player.stream = _make_tone(frequency, duration, wave)
+	add_child(player)
+	player.finished.connect(player.queue_free)
+	player.play()
+
+func play_voice_cue(cue: String) -> void:
+	# Synthesized radio chirps give the cast a small, original comms vocabulary.
+	var notes: Array[float] = [440.0, 660.0, 880.0]
+	if cue == "boss":
+		notes = [220.0, 174.0, 130.0]
+	elif cue == "clear":
+		notes = [523.0, 659.0, 784.0]
+	elif cue == "danger":
+		notes = [392.0, 294.0, 196.0]
+	var pcm := PackedByteArray()
+	var note_samples := int(SAMPLE_RATE * 0.075)
+	pcm.resize(note_samples * notes.size() * 2)
+	for note_index in range(notes.size()):
+		for i in range(note_samples):
+			var t := float(i) / float(SAMPLE_RATE)
+			var envelope := minf(1.0, float(i) / 160.0) * (1.0 - float(i) / float(note_samples))
+			var tone := sin(TAU * notes[note_index] * t) * 0.22 + sin(TAU * notes[note_index] * 2.01 * t) * 0.06
+			pcm.encode_s16((note_index * note_samples + i) * 2, int(clampf(tone * envelope, -1.0, 1.0) * 32767.0))
+	var stream := AudioStreamWAV.new()
+	stream.data = pcm
+	stream.format = AudioStreamWAV.FORMAT_16_BITS
+	stream.mix_rate = SAMPLE_RATE
+	var player := AudioStreamPlayer.new()
+	player.volume_db = -10.0
+	player.stream = stream
+	add_child(player)
+	player.finished.connect(player.queue_free)
+	player.play()
+
+func _make_music() -> AudioStreamWAV:
+	var bpm := 116.0
+	var step_samples := int(float(SAMPLE_RATE) * 60.0 / bpm / 2.0)
+	var melody: Array[int] = [0, 7, 10, 7, 3, 7, 12, 10, 0, 7, 14, 12, 3, 10, 7, 5, 0, 7, 10, 15, 12, 10, 7, 3, 0, 7, 10, 7, 3, 5, 7, -2]
+	var sample_count := step_samples * melody.size()
+	var pcm := PackedByteArray()
+	pcm.resize(sample_count * 2)
+	for i in range(sample_count):
+		var step := int(i / step_samples)
+		var local_sample := i % step_samples
+		var t := float(local_sample) / float(SAMPLE_RATE)
+		var note_hz := 146.83 * pow(2.0, float(melody[step]) / 12.0)
+		var bass_hz := note_hz * 0.5
+		var envelope := 0.26 + 0.74 * maxf(0.0, 1.0 - float(local_sample) / float(step_samples))
+		var lead := sin(TAU * note_hz * t) * 0.21 + sin(TAU * note_hz * 2.0 * t) * 0.055
+		var bass := sin(TAU * bass_hz * float(i) / float(SAMPLE_RATE)) * 0.12
+		var pulse := 0.045 if step % 4 == 0 else 0.0
+		pcm.encode_s16(i * 2, int(clampf((lead + bass + pulse) * envelope, -1.0, 1.0) * 32767.0))
+	var stream := AudioStreamWAV.new()
+	stream.data = pcm
+	stream.format = AudioStreamWAV.FORMAT_16_BITS
+	stream.mix_rate = SAMPLE_RATE
+	stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	stream.loop_begin = 0
+	stream.loop_end = sample_count
+	return stream
+
+func _make_tone(frequency: float, duration: float, wave: int) -> AudioStreamWAV:
+	var sample_count := int(SAMPLE_RATE * duration)
+	var pcm := PackedByteArray()
+	pcm.resize(sample_count * 2)
+	for i in range(sample_count):
+		var t := float(i) / float(SAMPLE_RATE)
+		var phase := TAU * frequency * t
+		var value := sin(phase)
+		if wave == 1:
+			value = 1.0 if sin(phase) >= 0.0 else -1.0
+		elif wave == 2:
+			value = sin(phase) * (0.7 + 0.3 * sin(TAU * 23.0 * t))
+		var envelope := (1.0 - float(i) / float(sample_count)) * minf(1.0, float(i) / 48.0)
+		pcm.encode_s16(i * 2, int(clampf(value * envelope * 0.48, -1.0, 1.0) * 32767.0))
+	var stream := AudioStreamWAV.new()
+	stream.data = pcm
+	stream.format = AudioStreamWAV.FORMAT_16_BITS
+	stream.mix_rate = SAMPLE_RATE
+	return stream

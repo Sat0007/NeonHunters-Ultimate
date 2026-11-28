@@ -1,40 +1,30 @@
-# Neon Hunters: Ultimate
+# NEON HUNTERS: ULTIMATE
 
-An original cyberpunk 2D run-and-gun game foundation for Android, built with Godot 4. It is inspired by the broad genre and side-scrolling feel of classic arcade action games; it does not reuse Huntdown's copyrighted characters, art, music, levels, or story.
+An original offline cyberpunk run-and-gun game for Android, built with Godot 4.3. The project uses original characters, enemies, environments, gameplay, and synthesized soundtrack and effects.
 
-## What's in this first playable slice
+## Play modes
 
-- Landscape 960×540 game viewport with mobile-friendly scaling.
-- Chunky, hard-edged pixel-style visuals drawn in code.
-- Side-scrolling city district, player movement, jumping and shooting.
-- Enemy pursuit and ranged attacks, damage, health, score and hit effects.
-- Grenades with area damage.
-- A heavy enforcer boss at the end of the district.
-- Touchscreen controls plus keyboard controls for desktop testing.
-- Mission clear / game over flow and a simple next-mission loop.
+- **Story:** 24 saved operations across eight environment palettes. Every second operation ends with a boss encounter. Field upgrades carry through the campaign, and progress is saved on the device.
+- **Survival:** Endless enemy waves with a local high score.
+- **Boss Rush:** Twelve boss encounters in sequence.
 
-## Run it
+## Game content
 
-1. Install **Godot 4.3 or newer** (standard build).
-2. Open `project.godot` in Godot Project Manager.
-3. Press **F6** (run current scene) or **F5** (run project).
+- Three playable hunters: Shadow, Titan, and Rex-9, each with different movement, resilience, and a special ability.
+- Twenty-five selectable weapons with distinct fire rates, shot patterns, piercing, and blast effects.
+- Thirty named enemy variants using six combat archetypes, plus twelve bosses with different stats, attack patterns, and two-phase behavior.
+- Eight themed environments with distinct palettes, skyline dressing, floor hazards, platforms, and saveable campaign progression.
+- Touchscreen controls, Bluetooth/gamepad support through Godot's standard controller input, and desktop keyboard controls.
+- Original synthesized background music, radio cues, and combat sound effects. The game runs offline after installation.
 
-Desktop controls: A/D or arrow keys to move, Space/W/Up to jump, J/Ctrl to fire, K to throw a grenade. On Android, use the on-screen controls.
+The current build renders its pixel-art-style characters and scenery from original block-drawn shapes and procedural stage dressing. Mission layouts are assembled from mission data rather than hand-painted tile maps.
 
-## Export an Android APK
+## Run on a computer
 
-1. Install Godot export templates matching your Godot version.
-2. Install Android Studio / Android SDK and configure the Android SDK path in Godot Editor Settings.
-3. In Project → Export, add an Android preset, set a unique package name (for example `com.yourstudio.neonhuntersultimate`), configure signing for release, and export.
-4. Test the APK on multiple Android screen sizes and touch layouts before publishing.
+Open `project.godot` with Godot 4.3 and run the project. Keyboard controls are listed in `CONTROLS.txt`.
 
-This environment did not have the Godot editor, Android SDK, or export templates installed, so this source project is **not an APK yet**. No APK build is claimed.
+## Build and install the Android APK
 
-## Next production milestones for a full commercial-scale game
+The repository's GitHub Actions workflow exports a debug APK whenever a change reaches `main`. Open the latest **Build Android APK** run, download the `NeonHuntersUltimate-Android-APK` artifact, extract it, and install `NeonHuntersUltimate.apk` on the phone. Android may ask you to allow installation from the browser or file manager.
 
-- Replace procedural placeholder sprites with finished original sprite sheets and frame animations.
-- Build and balance a 20+ mission campaign with distinct handcrafted maps and boss encounters.
-- Add the three fully animated playable characters, weapon inventory, upgrades, save data, pause/options, audio, localization, accessibility and QA.
-- Optimize touch controls, frame pacing, memory use, and Android device compatibility.
-
-The current package is a playable prototype foundation, not the finished 20-level commercial game.
+The APK is for testing and personal play. A Play Store release needs a private signing key and additional release preparation; never commit signing keys or passwords to the repository.
