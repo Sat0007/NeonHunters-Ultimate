@@ -90,7 +90,8 @@ func _process(delta: float) -> void:
 
 func _input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
-		var p: Vector2 = event.position * Vector2(VIEW_W, VIEW_H) / get_viewport_rect().size
+		# Touch positions are already expressed in this node's viewport coordinates.
+		var p: Vector2 = event.position
 		if event.pressed:
 			if screen == Screens.PLAY:
 				var action := _button_at(p)
@@ -107,14 +108,14 @@ func _input(event: InputEvent) -> void:
 		else:
 			touch_points.erase(event.index)
 	elif event is InputEventScreenDrag:
-		var p: Vector2 = event.position * Vector2(VIEW_W, VIEW_H) / get_viewport_rect().size
+		var p: Vector2 = event.position
 		var action := _button_at(p)
 		if action == "":
 			touch_points.erase(event.index)
 		else:
 			touch_points[event.index] = action
 	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		var p: Vector2 = event.position * Vector2(VIEW_W, VIEW_H) / get_viewport_rect().size
+		var p: Vector2 = event.position
 		if screen == Screens.PLAY:
 			var action := _button_at(p)
 			if action == "pause":
@@ -194,9 +195,9 @@ func _handle_confirm() -> void:
 func _handle_menu_tap(p: Vector2) -> void:
 	match screen:
 		Screens.TITLE:
-			if p.y >= 292.0 and p.y < 355.0: _choose_mode("STORY")
-			elif p.y >= 356.0 and p.y < 418.0: _choose_mode("SURVIVAL")
-			elif p.y >= 419.0 and p.y < 482.0: _choose_mode("BOSS RUSH")
+			if p.y >= 260.0 and p.y < 340.0: _choose_mode("STORY")
+			elif p.y >= 340.0 and p.y < 414.0: _choose_mode("SURVIVAL")
+			elif p.y >= 414.0 and p.y < 490.0: _choose_mode("BOSS RUSH")
 		Screens.CHARACTER:
 			if p.y >= 170.0 and p.y < 390.0:
 				selected_character = clampi(int(p.x / (VIEW_W / 3.0)), 0, 2)

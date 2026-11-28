@@ -1,0 +1,38 @@
+name: Build Browser Demo
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    container:
+      image: barichello/godot-ci:4.3
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Configure Godot export templates
+        run: |
+          mkdir -p "$HOME/.config" "$HOME/.local/share/godot/export_templates"
+          cp -a /root/.config/godot "$HOME/.config/"
+          cp -a /root/.local/share/godot/export_templates/4.3.stable "$HOME/.local/share/godot/export_templates/"
+
+      - name: Prepare output directory
+        run: mkdir -p build/web
+
+      - name: Import project resources
+        run: godot --headless --editor --path . --quit
+
+      - name: Export Web build
+        run: godot --headless --path . --export-debug "Web" build/web/index.html
+
+      - name: Upload browser demo
+        uses: actions/upload-artifact@v4
+        with:
+          name: NeonHuntersUltimate-Web-Demo
+          path: build/web/
+          if-no-files-found: error
+          retention-days: 14
