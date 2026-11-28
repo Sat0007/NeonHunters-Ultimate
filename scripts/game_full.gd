@@ -28,6 +28,10 @@ var platforms: Array[Dictionary] = []
 var hazards: Array[Dictionary] = []
 var touch_points: Dictionary = {}
 var audio: Node
+var character_textures: Array[Texture2D] = []
+var background_textures: Array[Texture2D] = []
+var boss_texture: Texture2D
+var enemy_texture: Texture2D
 
 var world_width := 3600.0
 var camera_x := 0.0
@@ -46,12 +50,38 @@ var unlocked_mission := 1
 var music_on := true
 
 func _ready() -> void:
+	_load_art()
 	audio = AudioSynth.new()
 	audio.name = "AudioSynth"
 	add_child(audio)
 	_load_save()
 	get_window().size_changed.connect(queue_redraw)
 	queue_redraw()
+
+func _load_art() -> void:
+	for path in [
+		"res://art/characters/shadow.png",
+		"res://art/characters/titan.png",
+		"res://art/characters/rex9.png"
+	]:
+		var texture := load(path) as Texture2D
+		if texture != null:
+			character_textures.append(texture)
+	for path in [
+		"res://art/backgrounds/neon_district.jpg",
+		"res://art/backgrounds/sunken_harbor.jpg",
+		"res://art/backgrounds/dustfall_badlands.jpg",
+		"res://art/backgrounds/frostline_labs.jpg",
+		"res://art/backgrounds/verdant_ruins.jpg",
+		"res://art/backgrounds/skyrail_heights.jpg",
+		"res://art/backgrounds/blacksite_zero.jpg",
+		"res://art/backgrounds/orbital_core.jpg"
+	]:
+		var texture := load(path) as Texture2D
+		if texture != null:
+			background_textures.append(texture)
+	boss_texture = load("res://art/bosses/iron_warden.png") as Texture2D
+	enemy_texture = load("res://art/enemies/enemy_sheet.png") as Texture2D
 
 func _process(delta: float) -> void:
 	if screen == Screens.PLAY:
@@ -837,62 +867,34 @@ func _draw_stage() -> void:
 		_draw_label(str(environment_data.get("name", "NEON DISTRICT")) + "  //  OPERATION %02d" % int(mission_data.get("number", 1)), 145, 241, 14, Color("#d7eaff"), 670)
 
 func _draw_menu_backdrop() -> void:
-	var sky := Color("#080b20")
-	var neon := Color("#31efff")
-	if not environment_data.is_empty():
-		sky = Color(str(environment_data.get("sky", "#080b20")))
-		neon = Color(str(environment_data.get("neon", "#31efff")))
-	draw_rect(Rect2(0, 0, VIEW_W, VIEW_H), sky)
-	for i in range(22):
-		var x := float(i * 51)
-		var h := 58.0 + float((i * 73 + 37) % 170)
-		var shade := Color(str(environment_data.get("far", "#111a38"))) if not environment_data.is_empty() else Color("#111a38")
-		draw_rect(Rect2(x, 385.0 - h, 42.0, h), shade)
-		if i % 2 == 0:
-			draw_rect(Rect2(x + 7.0, 402.0 - h, 3, 28), Color(neon, 0.65))
-			draw_rect(Rect2(x + 19.0, 415.0 - h, 4, 18), Color("#ff477e", 0.6))
-	draw_rect(Rect2(0, 385, VIEW_W, 155), Color("#0b1020"))
-	for i in range(25):
-		var x := float(i * 44)
-		draw_line(Vector2(x, 390), Vector2(x - 80, 540), Color(neon, 0.12), 2.0)
-	for i in range(70):
-		var x := float((i * 137 + 29) % 950)
-		var y := float((i * 71 + 43) % 330)
-		draw_rect(Rect2(x, y, 2, 2), Color(neon, 0.28 + float(i % 4) * 0.12))
-
-func _draw_background() -> void:
-	var sky := Color(str(environment_data.get("sky", "#080b20")))
-	var far := Color(str(environment_data.get("far", "#111a38")))
-	var near := Color(str(environment_data.get("near", "#1d2850")))
-	var neon := Color(str(environment_data.get("neon", "#31efff")))
-	draw_rect(Rect2(0, 0, VIEW_W, VIEW_H), sky)
+	var env_index := int(mission_data.get("environment", 0))
+	_draw_environment_plate(env_index, 0.24)
+	draw_rect(Rect2(0, 0, VIEW_W, VIEW_H), Color(0.015, 0.022, 0.06, 0.42))
+	var neon := Color(str(environment_data.get("neon", "#31efff"))) if not environment_data.is_empty() else Color("#31efff")
 	for i in range(28):
 		var x := float((i * 173 + 61) % 950)
-		var y := float((i * 89 + 27) % 250)
-		draw_rect(Rect2(x, y, 2, 2), Color("#dbefff", 0.22 + float(i % 5) * 0.12))
-	draw_circle(Vector2(782, 102), 72, Color(neon, 0.055))
-	draw_circle(Vector2(782, 102), 48, Color(neon, 0.11))
-	for i in range(21):
-		var world_x := float(i * 126)
-		var x := world_x - camera_x * 0.22
-		while x < -140.0: x += 2646.0
-		var h := 92.0 + float((i * 47 + int(mission_data.get("environment", 0)) * 31) % 148)
-		var w := 76.0 + float((i * 17) % 42)
-		draw_rect(Rect2(x, FLOOR_Y - h - 20, w, h), far)
-		draw_rect(Rect2(x + 8, FLOOR_Y - h - 22, 5, 4), Color(neon, 0.7))
-		for row in range(4):
-			for col in range(3):
-				if (i + row * 2 + col) % 3 != 0:
-					var window_color := neon if (i + row + col) % 4 == 0 else Color("#ff477e")
-					draw_rect(Rect2(x + 10 + col * 19, FLOOR_Y - h + 8 + row * 23, 6, 9), Color(window_color, 0.44))
-	var skyline_shift := fposmod(camera_x * 0.42, 92.0)
-	for i in range(14):
-		var x := float(i * 92) - skyline_shift
-		var h := 60.0 + float((i * 63 + 41) % 115)
-		draw_rect(Rect2(x, FLOOR_Y - h, 84, h), near)
-		draw_rect(Rect2(x + 9, FLOOR_Y - h + 14, 4, h - 23), Color(neon, 0.48))
-		if i % 3 == 1:
-			draw_rect(Rect2(x + 25, FLOOR_Y - h + 25, 45, 4), Color("#ff477e", 0.72))
+		var y := float((i * 89 + 27) % 350)
+		draw_rect(Rect2(x, y, 2, 2), Color(neon, 0.26 + float(i % 4) * 0.1))
+	for i in range(13):
+		var y := float(392 + i * 13)
+		draw_line(Vector2(0, y), Vector2(VIEW_W, y), Color(neon, 0.055), 1.0)
+
+func _draw_background() -> void:
+	var max_scroll := maxf(1.0, world_width - VIEW_W)
+	_draw_environment_plate(int(mission_data.get("environment", 0)), camera_x / max_scroll)
+
+func _draw_environment_plate(environment_index: int, scroll_fraction: float) -> void:
+	var sky := Color(str(environment_data.get("sky", "#080b20"))) if not environment_data.is_empty() else Color("#080b20")
+	draw_rect(Rect2(0, 0, VIEW_W, VIEW_H), sky)
+	if background_textures.is_empty():
+		return
+	var texture: Texture2D = background_textures[posmod(environment_index, background_textures.size())]
+	var source_size := texture.get_size()
+	var draw_height := VIEW_H + 60.0
+	var source_width := minf(source_size.x, source_size.y * VIEW_W / draw_height)
+	var source_range := maxf(0.0, source_size.x - source_width)
+	var source_x := source_range * clampf(scroll_fraction, 0.0, 1.0)
+	draw_texture_rect_region(texture, Rect2(0, 0, VIEW_W, draw_height), Rect2(source_x, 0, source_width, source_size.y))
 
 func _draw_world() -> void:
 	var ground := Color(str(environment_data.get("ground", "#111322")))
@@ -934,20 +936,30 @@ func _draw_player() -> void:
 	if x < -60 or x > VIEW_W + 60: return
 	if float(player.invuln) > 0.0 and int(Time.get_ticks_msec() / 90) % 2 == 0: return
 	var suit := Color(str(character_data.get("color", "#35e8ff")))
-	var accent := Color(str(character_data.get("accent", "#e8fbff")))
 	var face := int(player.face)
-	draw_rect(Rect2(x - 13, y + 7, 26, 29), Color("#182237"))
-	draw_rect(Rect2(x - 11, y + 13, 22, 19), suit)
-	draw_rect(Rect2(x - 9, y - 8, 19, 21), Color("#dba981"))
-	draw_rect(Rect2(x - 13, y - 12, 27, 9), Color("#222b43"))
-	draw_rect(Rect2(x - 10, y - 2, 20, 5), accent)
-	draw_rect(Rect2(x - 15, y + 10, 30, 5), Color("#29354b"))
-	draw_rect(Rect2(x - 9, y + 37, 7, 17), Color("#38465f"))
-	draw_rect(Rect2(x + 2, y + 37, 7, 17), Color("#38465f"))
-	draw_rect(Rect2(x - 12, y + 52, 13, 6), accent)
-	draw_rect(Rect2(x + 1, y + 52, 13, 6), accent)
-	draw_rect(Rect2(x + (10 if face > 0 else -28), y + 18, 23, 5), Color("#9eafc4"))
-	draw_rect(Rect2(x + (29 if face > 0 else -31), y + 17, 7, 7), Color("#d8faff"))
+	if selected_character < character_textures.size():
+		var sprite_size := 112.0
+		var sprite_y := y + float(player.get("h", 58.0)) - sprite_size
+		var sprite_rect := Rect2(x - sprite_size * 0.5, sprite_y, sprite_size, sprite_size)
+		if face < 0:
+			draw_set_transform(Vector2(x * 2.0, 0.0), 0.0, Vector2(-1.0, 1.0))
+		draw_texture_rect(character_textures[selected_character], sprite_rect, false)
+		if face < 0:
+			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	else:
+		var accent := Color(str(character_data.get("accent", "#e8fbff")))
+		draw_rect(Rect2(x - 13, y + 7, 26, 29), Color("#182237"))
+		draw_rect(Rect2(x - 11, y + 13, 22, 19), suit)
+		draw_rect(Rect2(x - 9, y - 8, 19, 21), Color("#dba981"))
+		draw_rect(Rect2(x - 13, y - 12, 27, 9), Color("#222b43"))
+		draw_rect(Rect2(x - 10, y - 2, 20, 5), accent)
+		draw_rect(Rect2(x - 15, y + 10, 30, 5), Color("#29354b"))
+		draw_rect(Rect2(x - 9, y + 37, 7, 17), Color("#38465f"))
+		draw_rect(Rect2(x + 2, y + 37, 7, 17), Color("#38465f"))
+		draw_rect(Rect2(x - 12, y + 52, 13, 6), accent)
+		draw_rect(Rect2(x + 1, y + 52, 13, 6), accent)
+		draw_rect(Rect2(x + (10 if face > 0 else -28), y + 18, 23, 5), Color("#9eafc4"))
+		draw_rect(Rect2(x + (29 if face > 0 else -31), y + 17, 7, 7), Color("#d8faff"))
 	if float(player.ability_time) > 0.0 and str(character_data.get("ability_kind", "")) == "shield":
 		draw_arc(Vector2(x, y + 28), 31.0, 0.0, TAU, 28, Color(suit, 0.85), 3.0)
 
@@ -960,38 +972,50 @@ func _draw_enemies() -> void:
 		var boss: bool = bool(enemy.boss)
 		var color := Color(str(enemy.color))
 		var phase := sin(float(enemy.phase)) * 2.0
-		var w := 72.0 if boss else 30.0
+		var w := 150.0 if boss else 30.0
 		var h := 90.0 if boss else 50.0
 		var body_y := y + (15.0 if boss else 8.0)
 		if boss:
-			draw_rect(Rect2(x - 45, y + 18 + phase, 90, 75), Color("#202136"))
-			draw_rect(Rect2(x - 50, y + 6 + phase, 100, 26), color)
-			draw_rect(Rect2(x - 34, y - 2 + phase, 68, 18), Color("#39415a"))
-			draw_rect(Rect2(x - 24, y + 35 + phase, 48, 8), Color("#ffdf80"))
-			draw_rect(Rect2(x - 46, y + 83 + phase, 30, 10), Color("#35394f"))
-			draw_rect(Rect2(x + 16, y + 83 + phase, 30, 10), Color("#35394f"))
-			draw_rect(Rect2(x - 59, y + 35, 14, 34), color)
-			draw_rect(Rect2(x + 45, y + 35, 14, 34), color)
-			_draw_label(str(enemy.name), x - 130, y - 17, 12, Color("#ffe5a6"), 260)
+			if boss_texture != null:
+				var boss_size := 194.0
+				var boss_top := FLOOR_Y - boss_size + phase
+				draw_texture_rect(boss_texture, Rect2(x - boss_size * 0.5, boss_top, boss_size, boss_size), false)
+				_draw_label(str(enemy.name), x - 130, boss_top - 8.0, 12, Color("#ffe5a6"), 260)
+			else:
+				draw_rect(Rect2(x - 45, y + 18 + phase, 90, 75), Color("#202136"))
+				draw_rect(Rect2(x - 50, y + 6 + phase, 100, 26), color)
+				draw_rect(Rect2(x - 34, y - 2 + phase, 68, 18), Color("#39415a"))
+				draw_rect(Rect2(x - 24, y + 35 + phase, 48, 8), Color("#ffdf80"))
+				draw_rect(Rect2(x - 46, y + 83 + phase, 30, 10), Color("#35394f"))
+				draw_rect(Rect2(x + 16, y + 83 + phase, 30, 10), Color("#35394f"))
+				draw_rect(Rect2(x - 59, y + 35, 14, 34), color)
+				draw_rect(Rect2(x + 45, y + 35, 14, 34), color)
 		else:
-			match str(enemy.archetype):
-				"flyer":
-					draw_rect(Rect2(x - 15, body_y + phase, 30, 24), color)
-					draw_rect(Rect2(x - 25, body_y + 4 + phase, 11, 7), Color("#9feeff"))
-					draw_rect(Rect2(x + 14, body_y + 4 + phase, 11, 7), Color("#9feeff"))
-				"brute":
-					draw_rect(Rect2(x - 20, body_y - 3, 40, 45), color)
-					draw_rect(Rect2(x - 25, body_y + 7, 50, 12), Color("#384256"))
-				"shield":
-					draw_rect(Rect2(x - 15, body_y, 30, 42), color)
-					draw_rect(Rect2(x - 23, body_y + 3, 9, 37), Color("#b7cbd9"))
-				_:
-					draw_rect(Rect2(x - 14, body_y, 28, 40), color)
-					draw_rect(Rect2(x - 17, body_y - 8, 34, 16), Color("#34374f"))
-				draw_rect(Rect2(x - 10, body_y - 3, 20, 4), Color("#ffd6e5"))
-				draw_rect(Rect2(x - 13, body_y + 37, 9, 12), Color("#262d42"))
-				draw_rect(Rect2(x + 4, body_y + 37, 9, 12), Color("#262d42"))
-		var hp_y := y - (13.0 if boss else 13.0)
+			if enemy_texture != null:
+				var sprite_index := 1 if str(enemy.archetype) == "flyer" else (2 if str(enemy.archetype) in ["brute", "shield"] else 0)
+				var source_width := float(enemy_texture.get_width()) / 3.0
+				var sprite_size := 66.0 if sprite_index == 1 else (64.0 if sprite_index == 2 else 60.0)
+				var sprite_bottom := y + 52.0 + (phase if sprite_index == 1 else 0.0)
+				draw_texture_rect_region(enemy_texture, Rect2(x - sprite_size * 0.5, sprite_bottom - sprite_size, sprite_size, sprite_size), Rect2(float(sprite_index) * source_width, 0, source_width, enemy_texture.get_height()))
+			else:
+				match str(enemy.archetype):
+					"flyer":
+						draw_rect(Rect2(x - 15, body_y + phase, 30, 24), color)
+						draw_rect(Rect2(x - 25, body_y + 4 + phase, 11, 7), Color("#9feeff"))
+						draw_rect(Rect2(x + 14, body_y + 4 + phase, 11, 7), Color("#9feeff"))
+					"brute":
+						draw_rect(Rect2(x - 20, body_y - 3, 40, 45), color)
+						draw_rect(Rect2(x - 25, body_y + 7, 50, 12), Color("#384256"))
+					"shield":
+						draw_rect(Rect2(x - 15, body_y, 30, 42), color)
+						draw_rect(Rect2(x - 23, body_y + 3, 9, 37), Color("#b7cbd9"))
+					_:
+						draw_rect(Rect2(x - 14, body_y, 28, 40), color)
+						draw_rect(Rect2(x - 17, body_y - 8, 34, 16), Color("#34374f"))
+					draw_rect(Rect2(x - 10, body_y - 3, 20, 4), Color("#ffd6e5"))
+					draw_rect(Rect2(x - 13, body_y + 37, 9, 12), Color("#262d42"))
+					draw_rect(Rect2(x + 4, body_y + 37, 9, 12), Color("#262d42"))
+		var hp_y := FLOOR_Y - 210.0 if boss and boss_texture != null else y - 13.0
 		draw_rect(Rect2(x - w * 0.5, hp_y, w, 5), Color("#371d32"))
 		draw_rect(Rect2(x - w * 0.5, hp_y, w * clampf(float(enemy.hp) / maxf(1.0, float(enemy.max_hp)), 0.0, 1.0), 5), Color("#ff477e"))
 
@@ -1179,6 +1203,9 @@ func _draw_game_over_screen() -> void:
 	_draw_label("TAP UPPER PANEL TO RETURN  •  TAP LOWER PANEL TO RETRY", 80, 363, 13, Color("#31efff"), 800)
 
 func _draw_character_sprite(center_x: float, top_y: float, tint: Color, accent: Color, variant: int) -> void:
+	if variant < character_textures.size():
+		draw_texture_rect(character_textures[variant], Rect2(center_x - 58, top_y - 19, 116, 116), false)
+		return
 	draw_rect(Rect2(center_x - 30, top_y + 32, 60, 62), Color("#192439"))
 	draw_rect(Rect2(center_x - 26, top_y + 43, 52, 39), tint)
 	draw_rect(Rect2(center_x - 22, top_y + 4, 44, 40), Color("#dca982"))

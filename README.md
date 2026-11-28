@@ -17,7 +17,7 @@ An original offline cyberpunk run-and-gun game for Android, built with Godot 4.3
 - Touchscreen controls, Bluetooth/gamepad support through Godot's standard controller input, and desktop keyboard controls.
 - Original synthesized background music, radio cues, and combat sound effects. The game runs offline after installation.
 
-The current build renders its pixel-art-style characters and scenery from original block-drawn shapes and procedural stage dressing. Mission layouts are assembled from mission data rather than hand-painted tile maps.
+The current build uses detailed original pixel-art environment plates across all eight zones, custom sprites for all three hunters, a three-type enemy sprite sheet, and Iron Warden boss art. Mission layouts, hazards, HUD elements, pickups, and combat effects are assembled and drawn at runtime.
 
 ## Run on a computer
 
