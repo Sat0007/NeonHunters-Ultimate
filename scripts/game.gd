@@ -72,7 +72,7 @@ func _update_player(delta: float) -> void:
 		player.grounded = true
 	if Input.is_key_pressed(KEY_J) or Input.is_key_pressed(KEY_CTRL) or _touch("fire"):
 		_fire()
-	if Input.is_key_just_pressed(KEY_K) or _touch_just("grenade"):
+	if _touch_just("grenade"):
 		_throw_grenade()
 
 func _fire() -> void:
@@ -202,6 +202,7 @@ func _input(event: InputEvent) -> void:
 		var action := _button_at(p)
 		if action != "": touch_points[action] = true
 	elif event is InputEventKey and event.pressed and not event.echo:
+		if event.keycode == KEY_K: _throw_grenade()
 		if game_over and event.keycode == KEY_ENTER: _restart()
 		if mission_complete and event.keycode == KEY_ENTER: _next_mission()
 

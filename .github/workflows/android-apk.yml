@@ -14,6 +14,12 @@ jobs:
       - name: Check out source
         uses: actions/checkout@v4
 
+      - name: Configure Godot Android export
+        run: |
+          mkdir -p "$HOME/.config" "$HOME/.local/share/godot/export_templates"
+          cp -a /root/.config/godot "$HOME/.config/"
+          cp -a /root/.local/share/godot/export_templates/4.3.stable "$HOME/.local/share/godot/export_templates/"
+
       - name: Prepare output directory
         run: mkdir -p build
 
