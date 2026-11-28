@@ -175,6 +175,10 @@ func _input(event: InputEvent) -> void:
 					_perform_action("weapon", -1)
 				JOY_BUTTON_RIGHT_SHOULDER:
 					_perform_action("weapon", 1)
+				JOY_BUTTON_A:
+					_fire_weapon(float(player.ability_time) > 0.0 and str(character_data.get("ability_kind", "")) == "overdrive")
+		elif event.button_index == JOY_BUTTON_A:
+			_handle_confirm()
 		elif event.button_index == JOY_BUTTON_DPAD_LEFT and screen == Screens.CHARACTER:
 			selected_character = posmod(selected_character - 1, Data.CHARACTERS.size())
 		elif event.button_index == JOY_BUTTON_DPAD_RIGHT and screen == Screens.CHARACTER:
@@ -186,8 +190,6 @@ func _input(event: InputEvent) -> void:
 
 func _local_event_position(event: InputEvent) -> Vector2:
 	return make_input_local(event).position
-		elif event.button_index == JOY_BUTTON_A:
-			_handle_confirm()
 
 func _handle_confirm() -> void:
 	match screen:
@@ -1270,3 +1272,4 @@ func _draw_logo(y: float) -> void:
 
 func _draw_label(text: String, x: float, y: float, size: int, color: Color, width: float = 900.0) -> void:
 	draw_string(ThemeDB.fallback_font, Vector2(x, y), text, HORIZONTAL_ALIGNMENT_CENTER, width, size, color)
+

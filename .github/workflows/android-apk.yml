@@ -26,6 +26,9 @@ jobs:
       - name: Import project resources
         run: godot --headless --editor --path . --quit
 
+      - name: Check game startup
+        run: godot --headless --path . --quit-after 2
+
       - name: Export Android APK
         run: godot --headless --path . --export-debug "Android" build/NeonHuntersUltimate.apk
 
@@ -36,3 +39,4 @@ jobs:
           path: build/NeonHuntersUltimate.apk
           if-no-files-found: error
           retention-days: 14
+
