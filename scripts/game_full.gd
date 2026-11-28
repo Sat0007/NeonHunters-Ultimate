@@ -58,6 +58,13 @@ func _ready() -> void:
 	get_window().size_changed.connect(queue_redraw)
 	queue_redraw()
 
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
+		if screen == Screens.PLAY:
+			_pause_run()
+		elif screen == Screens.PAUSE:
+			_resume_run()
+
 func _load_art() -> void:
 	for path in [
 		"res://art/characters/shadow.png",
@@ -90,8 +97,7 @@ func _process(delta: float) -> void:
 
 func _input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
-		# Touch positions are already expressed in this node's viewport coordinates.
-		var p: Vector2 = event.position
+		var p := _local_event_position(event)
 		if event.pressed:
 			if screen == Screens.PLAY:
 				var action := _button_at(p)
@@ -110,14 +116,14 @@ func _input(event: InputEvent) -> void:
 		else:
 			touch_points.erase(event.index)
 	elif event is InputEventScreenDrag:
-		var p: Vector2 = event.position
+		var p := _local_event_position(event)
 		var action := _button_at(p)
 		if action == "":
 			touch_points.erase(event.index)
 		else:
 			touch_points[event.index] = action
 	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		var p: Vector2 = event.position
+		var p := _local_event_position(event)
 		if screen == Screens.PLAY:
 			var action := _button_at(p)
 			if action == "pause":
@@ -129,17 +135,19 @@ func _input(event: InputEvent) -> void:
 		else:
 			_handle_menu_tap(p)
 	elif event is InputEventKey and event.pressed and not event.echo:
-		if screen == Screens.PLAY:
-			if event.keycode == KEY_ESCAPE or event.keycode == KEY_P:
+		if event.keycode == KEY_ESCAPE or event.keycode == KEY_P:
+			if screen == Screens.PLAY:
 				_pause_run()
-			elif event.keycode == KEY_K:
-				_perform_action("grenade")
-			elif event.keycode == KEY_SHIFT:
-				_perform_action("ability")
-			elif event.keycode == KEY_Q:
-				_perform_action("weapon", -1)
-			elif event.keycode == KEY_E:
-				_perform_action("weapon", 1)
+			elif screen == Screens.PAUSE:
+				_resume_run()
+		elif screen == Screens.PLAY and event.keycode == KEY_K:
+			_perform_action("grenade")
+		elif screen == Screens.PLAY and event.keycode == KEY_SHIFT:
+			_perform_action("ability")
+		elif screen == Screens.PLAY and event.keycode == KEY_Q:
+			_perform_action("weapon", -1)
+		elif screen == Screens.PLAY and event.keycode == KEY_E:
+			_perform_action("weapon", 1)
 		elif event.keycode == KEY_LEFT or event.keycode == KEY_A:
 			if screen == Screens.CHARACTER: selected_character = posmod(selected_character - 1, Data.CHARACTERS.size())
 			elif screen == Screens.UPGRADE: current_upgrade = posmod(current_upgrade - 1, 3)
@@ -175,6 +183,9 @@ func _input(event: InputEvent) -> void:
 			current_upgrade = posmod(current_upgrade - 1, 3)
 		elif event.button_index == JOY_BUTTON_DPAD_RIGHT and screen == Screens.UPGRADE:
 			current_upgrade = posmod(current_upgrade + 1, 3)
+
+func _local_event_position(event: InputEvent) -> Vector2:
+	return make_input_local(event).position
 		elif event.button_index == JOY_BUTTON_A:
 			_handle_confirm()
 
@@ -210,9 +221,17 @@ func _handle_menu_tap(p: Vector2) -> void:
 		Screens.BRIEFING:
 			_begin_mission()
 		Screens.PAUSE:
-			if p.y < 345.0: _resume_run()
-			elif p.y < 420.0: _restart_current()
-			else: _return_to_title()
+			if _pause_button_rect().has_point(p):
+				_resume_run()
+				return
+			for option in _pause_menu_layout():
+				var rect: Rect2 = option.rect
+				if rect.has_point(p):
+					match str(option.action):
+						"resume": _resume_run()
+						"restart": _restart_current()
+						"title": _return_to_title()
+					return
 		Screens.UPGRADE:
 			_apply_upgrade(clampi(int(p.x / (VIEW_W / 3.0)), 0, 2))
 		Screens.CLEAR:
@@ -503,16 +522,16 @@ func _fire_weapon(overdrive: bool = false) -> void:
 		var angle := centered * float(weapon.spread)
 		var vx := firing_direction * float(weapon.speed) * cos(angle)
 		var vy := float(weapon.speed) * sin(angle)
-		projectiles.append({"x":float(player.x) + firing_direction * 23.0, "y":float(player.y) + 23.0, "vx":vx, "vy":vy, "owner":"player", "damage":float(weapon.damage) * float(player.damage_mult), "color":str(weapon.color), "pierce":int(weapon.pierce), "splash":float(weapon.splash), "life":1.6, "grenade":false})
-	_add_particles(float(player.x) + firing_direction * 28.0, float(player.y) + 24.0, str(weapon.color), 2)
-	if audio and randf() < 0.22: audio.play_sfx("shot")
+		projectiles.append({"x":float(player.x) + firing_direction * 23.0, "y":float(player.y) + 23.0, "vx":vx, "vy":vy, "owner":"player", "damage":float(weapon.damage) * float(player.damage_mult) * 1.25, "color":str(weapon.color), "pierce":int(weapon.pierce), "splash":float(weapon.splash), "life":1.6, "grenade":false})
+	_add_particles(float(player.x) + firing_direction * 28.0, float(player.y) + 24.0, str(weapon.color), 8)
+	if audio: audio.play_sfx("shot")
 
 func _throw_grenade() -> void:
 	if int(player.grenades) <= 0 or float(player.grenade_cd) > 0.0:
 		return
 	player.grenades = int(player.grenades) - 1
 	player.grenade_cd = 0.65
-	projectiles.append({"x":float(player.x), "y":float(player.y) + 18.0, "vx":float(player.face) * 330.0, "vy":-430.0, "owner":"player", "damage":125.0 * float(player.damage_mult), "color":"#ff9b38", "pierce":0, "splash":150.0, "life":0.82, "grenade":true})
+	projectiles.append({"x":float(player.x), "y":float(player.y) + 18.0, "vx":float(player.face) * 330.0, "vy":-430.0, "owner":"player", "damage":156.25 * float(player.damage_mult), "color":"#ff9b38", "pierce":0, "splash":150.0, "life":0.82, "grenade":true})
 	if audio: audio.play_sfx("shot")
 
 func _use_ability() -> void:
@@ -775,12 +794,15 @@ func _finish_run(victory: bool) -> void:
 func _pause_run() -> void:
 	if screen != Screens.PLAY: return
 	screen = Screens.PAUSE
+	touch_points.clear()
 	audio.set_paused(true)
+	audio.play_sfx("menu")
 
 func _resume_run() -> void:
 	if screen != Screens.PAUSE: return
 	screen = Screens.PLAY
 	audio.set_paused(false)
+	audio.play_sfx("menu")
 
 func _restart_current() -> void:
 	if run_mode == "STORY":
@@ -838,13 +860,23 @@ func _touch_control_layout() -> Array:
 	]
 
 func _button_at(p: Vector2) -> String:
-	if Rect2(879, 12, 67, 48).has_point(p):
+	if _pause_button_rect().has_point(p):
 		return "pause"
 	for control in _touch_control_layout():
 		var rect: Rect2 = control.rect
 		if rect.has_point(p):
 			return str(control.action)
 	return ""
+
+func _pause_button_rect() -> Rect2:
+	return Rect2(VIEW_W - 96.0, 8.0, 88.0, 56.0)
+
+func _pause_menu_layout() -> Array:
+	return [
+		{"rect":Rect2(320, 218, 320, 48), "label":"RESUME  //  BACK TO ACTION", "action":"resume"},
+		{"rect":Rect2(320, 276, 320, 48), "label":"RESTART MISSION", "action":"restart"},
+		{"rect":Rect2(320, 334, 320, 48), "label":"EXIT TO TITLE", "action":"title"}
+	]
 
 func _draw() -> void:
 	if screen == Screens.PLAY or screen == Screens.PAUSE:
@@ -1077,9 +1109,10 @@ func _draw_hud() -> void:
 	_draw_label(str(environment_data.get("name", "NEON DISTRICT")), 671, 32, 12, neon, 182)
 	var mission_hint := "WAVE %02d" % wave_number if run_mode == "SURVIVAL" else ("BOSS %02d / 12" % (boss_rush_index + 1) if run_mode == "BOSS RUSH" else "OP %02d / 24" % campaign_mission)
 	_draw_label(mission_hint, 671, 51, 12, Color("#fff0c6"), 180)
-	draw_rect(Rect2(879, 12, 67, 48), Color(0.015, 0.025, 0.07, 0.88))
-	draw_rect(Rect2(883, 16, 59, 40), Color("#1b2940"))
-	_draw_label("Ⅱ", 884, 43, 21, neon, 58)
+	var pause_rect := _pause_button_rect()
+	draw_rect(pause_rect, Color(0.015, 0.025, 0.07, 0.92))
+	draw_rect(Rect2(pause_rect.position.x + 4.0, pause_rect.position.y + 4.0, pause_rect.size.x - 8.0, pause_rect.size.y - 8.0), Color("#1b2940"))
+	_draw_label("Ⅱ", pause_rect.position.x + 4.0, pause_rect.position.y + 35.0, 24, neon, pause_rect.size.x - 8.0)
 	_draw_label("GRENADES %d" % int(player.grenades), 18, 109, 12, Color("#ffbd65"), 150)
 	if run_mode == "STORY":
 		var progress := clampf(float(player.x) / maxf(1.0, world_width), 0.0, 1.0)
@@ -1159,9 +1192,13 @@ func _draw_pause_screen() -> void:
 	draw_rect(Rect2(280, 130, 400, 300), Color(0.015, 0.025, 0.07, 0.96))
 	draw_rect(Rect2(280, 130, 400, 300), Color("#31efff", 0.85), false, 2.0)
 	_draw_label("RUN PAUSED", 300, 194, 28, Color("#31efff"), 360)
-	_draw_label("TAP TO RESUME", 300, 254, 18, Color("#f4e7c8"), 360)
-	_draw_label("TAP MID SCREEN TO RESTART", 300, 312, 14, Color("#ffcf78"), 360)
-	_draw_label("TAP LOWER PANEL TO EXIT TO TITLE", 300, 363, 12, Color("#aebfd3"), 360)
+	for option in _pause_menu_layout():
+		var rect: Rect2 = option.rect
+		var tint := Color("#ffcf78") if str(option.action) == "restart" else Color("#31efff")
+		if str(option.action) == "title": tint = Color("#ff668e")
+		draw_rect(rect, Color(tint, 0.12))
+		draw_rect(rect, Color(tint, 0.75), false, 2.0)
+		_draw_label(str(option.label), rect.position.x + 8.0, rect.position.y + 30.0, 15, Color("#f1fbff"), rect.size.x - 16.0)
 
 func _draw_upgrade_screen() -> void:
 	_draw_menu_backdrop()

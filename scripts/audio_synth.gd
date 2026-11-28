@@ -6,7 +6,7 @@ var music_enabled := true
 
 func _ready() -> void:
 	music_player = AudioStreamPlayer.new()
-	music_player.volume_db = -15.0
+	music_player.volume_db = -9.0
 	add_child(music_player)
 	music_player.stream = _make_music()
 	if music_enabled:
@@ -60,6 +60,9 @@ func play_sfx(kind: String) -> void:
 	var player := AudioStreamPlayer.new()
 	player.volume_db = -7.0
 	player.stream = _make_tone(frequency, duration, wave)
+	if kind == "shot":
+		player.volume_db = -4.0
+		player.stream = _make_shot()
 	add_child(player)
 	player.finished.connect(player.queue_free)
 	player.play()
@@ -108,9 +111,21 @@ func _make_music() -> AudioStreamWAV:
 		var bass_hz := note_hz * 0.5
 		var envelope := 0.26 + 0.74 * maxf(0.0, 1.0 - float(local_sample) / float(step_samples))
 		var lead := sin(TAU * note_hz * t) * 0.21 + sin(TAU * note_hz * 2.0 * t) * 0.055
-		var bass := sin(TAU * bass_hz * float(i) / float(SAMPLE_RATE)) * 0.12
-		var pulse := 0.045 if step % 4 == 0 else 0.0
-		pcm.encode_s16(i * 2, int(clampf((lead + bass + pulse) * envelope, -1.0, 1.0) * 32767.0))
+		var bass := sin(TAU * bass_hz * float(i) / float(SAMPLE_RATE)) * 0.15
+		var pad := sin(TAU * note_hz * 0.5 * float(i) / float(SAMPLE_RATE)) * 0.065
+		var beat_phase := float(local_sample) / float(step_samples)
+		var kick := 0.0
+		var snare := 0.0
+		var hat := 0.0
+		if step % 8 == 0:
+			var kick_hz := lerpf(92.0, 43.0, minf(1.0, beat_phase))
+			kick = sin(TAU * kick_hz * t) * 0.34 * exp(-t * 17.0)
+		elif step % 8 == 4:
+			snare = randf_range(-1.0, 1.0) * 0.11 * exp(-t * 30.0)
+		if step % 2 == 1:
+			hat = randf_range(-1.0, 1.0) * 0.035 * exp(-t * 34.0)
+		var pulse := 0.035 if step % 4 == 0 else 0.0
+		pcm.encode_s16(i * 2, int(clampf((lead + bass + pad + kick + snare + hat + pulse) * envelope, -1.0, 1.0) * 32767.0))
 	var stream := AudioStreamWAV.new()
 	stream.data = pcm
 	stream.format = AudioStreamWAV.FORMAT_16_BITS
@@ -118,6 +133,28 @@ func _make_music() -> AudioStreamWAV:
 	stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
 	stream.loop_begin = 0
 	stream.loop_end = sample_count
+	return stream
+
+func _make_shot() -> AudioStreamWAV:
+	var duration := 0.095
+	var sample_count := int(float(SAMPLE_RATE) * duration)
+	var pcm := PackedByteArray()
+	pcm.resize(sample_count * 2)
+	var phase := 0.0
+	for i in range(sample_count):
+		var t := float(i) / float(SAMPLE_RATE)
+		var progress := t / duration
+		var frequency := lerpf(560.0, 115.0, progress)
+		phase += TAU * frequency / float(SAMPLE_RATE)
+		var envelope := exp(-t * 23.0) * minf(1.0, t * 260.0)
+		var crack := randf_range(-1.0, 1.0) * exp(-t * 82.0) * 0.42
+		var body := sin(phase) * 0.48 + sin(phase * 0.5) * 0.18
+		var value := (body + crack) * envelope
+		pcm.encode_s16(i * 2, int(clampf(value, -1.0, 1.0) * 32767.0))
+	var stream := AudioStreamWAV.new()
+	stream.data = pcm
+	stream.format = AudioStreamWAV.FORMAT_16_BITS
+	stream.mix_rate = SAMPLE_RATE
 	return stream
 
 func _make_tone(frequency: float, duration: float, wave: int) -> AudioStreamWAV:
