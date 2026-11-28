@@ -499,7 +499,7 @@ func _fire_weapon(overdrive: bool = false) -> void:
 		var angle := centered * float(weapon.spread)
 		var vx := firing_direction * float(weapon.speed) * cos(angle)
 		var vy := float(weapon.speed) * sin(angle)
-			projectiles.append({"x":float(player.x) + firing_direction * 23.0, "y":float(player.y) + 23.0, "vx":vx, "vy":vy, "owner":"player", "damage":float(weapon.damage) * float(player.damage_mult), "color":str(weapon.color), "pierce":int(weapon.pierce), "splash":float(weapon.splash), "life":1.6, "grenade":false})
+		projectiles.append({"x":float(player.x) + firing_direction * 23.0, "y":float(player.y) + 23.0, "vx":vx, "vy":vy, "owner":"player", "damage":float(weapon.damage) * float(player.damage_mult), "color":str(weapon.color), "pierce":int(weapon.pierce), "splash":float(weapon.splash), "life":1.6, "grenade":false})
 	_add_particles(float(player.x) + firing_direction * 28.0, float(player.y) + 24.0, str(weapon.color), 2)
 	if audio and randf() < 0.22: audio.play_sfx("shot")
 
