@@ -493,14 +493,14 @@ func _fire_weapon(overdrive: bool = false) -> void:
 	var rate: float = float(weapon.rate) * (0.58 if overdrive else 1.0)
 	player.cooldown = maxf(0.065, rate)
 	var pellet_count: int = int(weapon.pellets)
+	var firing_direction := float(player.face)
 	for i in range(pellet_count):
 		var centered := float(i) - float(pellet_count - 1) * 0.5
 		var angle := centered * float(weapon.spread)
-		var dir := float(player.face)
-		var vx := dir * float(weapon.speed) * cos(angle)
+		var vx := firing_direction * float(weapon.speed) * cos(angle)
 		var vy := float(weapon.speed) * sin(angle)
-		projectiles.append({"x":float(player.x) + dir * 23.0, "y":float(player.y) + 23.0, "vx":vx, "vy":vy, "owner":"player", "damage":float(weapon.damage) * float(player.damage_mult), "color":str(weapon.color), "pierce":int(weapon.pierce), "splash":float(weapon.splash), "life":1.6, "grenade":false})
-	_add_particles(float(player.x) + dir * 28.0, float(player.y) + 24.0, str(weapon.color), 2)
+			projectiles.append({"x":float(player.x) + firing_direction * 23.0, "y":float(player.y) + 23.0, "vx":vx, "vy":vy, "owner":"player", "damage":float(weapon.damage) * float(player.damage_mult), "color":str(weapon.color), "pierce":int(weapon.pierce), "splash":float(weapon.splash), "life":1.6, "grenade":false})
+	_add_particles(float(player.x) + firing_direction * 28.0, float(player.y) + 24.0, str(weapon.color), 2)
 	if audio and randf() < 0.22: audio.play_sfx("shot")
 
 func _throw_grenade() -> void:
