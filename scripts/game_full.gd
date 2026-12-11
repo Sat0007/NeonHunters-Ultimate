@@ -1588,8 +1588,6 @@ func _draw_touch_controls() -> void:
 		draw_rect(rect, Color(button_tint, 0.95 if selected or ultimate_ready else control_opacity), false, 2.0 if selected or ultimate_ready else 1.5)
 		if selected:
 			draw_rect(rect.grow(4.0), Color("#fff3b0", 0.85), false, 2.0)
-		var ultimate_ready := str(control.action) == "ability" and ultimate_charge >= 100.0
-		var button_tint := Color("#ffcf57") if ultimate_ready else tint
 		if ultimate_ready:
 			draw_rect(rect.grow(3.0), Color(button_tint, 0.72), false, 2.0)
 		var button_label := "ULT!" if ultimate_ready else str(control.label)
