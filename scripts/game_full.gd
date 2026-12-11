@@ -8,6 +8,16 @@ const VIEW_H := 540.0
 const FLOOR_Y := 432.0
 const GRAVITY := 1520.0
 const SAVE_PATH := "user://neon_hunters.save"
+const BACKGROUND_PATHS := [
+	"res://art/backgrounds/neon_district.jpg",
+	"res://art/backgrounds/sunken_harbor.jpg",
+	"res://art/backgrounds/dustfall_badlands.jpg",
+	"res://art/backgrounds/frostline_labs.jpg",
+	"res://art/backgrounds/verdant_ruins.jpg",
+	"res://art/backgrounds/skyrail_heights.jpg",
+	"res://art/backgrounds/blacksite_zero.jpg",
+	"res://art/backgrounds/orbital_core.jpg"
+]
 const PRIVACY_POLICY_URL := "https://github.com/Sat0007/NeonHunters-Ultimate/blob/main/docs/privacy-policy.html"
 
 enum Screens { TITLE, CHARACTER, BRIEFING, PLAY, PAUSE, UPGRADE, CLEAR, GAME_OVER, CONTROLS, PRIVACY }
@@ -38,7 +48,8 @@ var hazards: Array[Dictionary] = []
 var touch_points: Dictionary = {}
 var audio: Node
 var character_textures: Array[Texture2D] = []
-var background_textures: Array[Texture2D] = []
+var background_texture: Texture2D
+var background_texture_index := -1
 var boss_texture: Texture2D
 var enemy_texture: Texture2D
 
@@ -93,19 +104,6 @@ func _load_art() -> void:
 		var texture := load(path) as Texture2D
 		if texture != null:
 			character_textures.append(texture)
-	for path in [
-		"res://art/backgrounds/neon_district.jpg",
-		"res://art/backgrounds/sunken_harbor.jpg",
-		"res://art/backgrounds/dustfall_badlands.jpg",
-		"res://art/backgrounds/frostline_labs.jpg",
-		"res://art/backgrounds/verdant_ruins.jpg",
-		"res://art/backgrounds/skyrail_heights.jpg",
-		"res://art/backgrounds/blacksite_zero.jpg",
-		"res://art/backgrounds/orbital_core.jpg"
-	]:
-		var texture := load(path) as Texture2D
-		if texture != null:
-			background_textures.append(texture)
 	boss_texture = load("res://art/bosses/iron_warden.png") as Texture2D
 	enemy_texture = load("res://art/enemies/enemy_sheet.png") as Texture2D
 
@@ -1163,9 +1161,13 @@ func _draw_background() -> void:
 func _draw_environment_plate(environment_index: int, scroll_fraction: float) -> void:
 	var sky := Color(str(environment_data.get("sky", "#080b20"))) if not environment_data.is_empty() else Color("#080b20")
 	draw_rect(Rect2(0, 0, VIEW_W, VIEW_H), sky)
-	if background_textures.is_empty():
+	var selected_environment := posmod(environment_index, BACKGROUND_PATHS.size())
+	if background_texture_index != selected_environment or background_texture == null:
+		background_texture = load(BACKGROUND_PATHS[selected_environment]) as Texture2D
+		background_texture_index = selected_environment if background_texture != null else -1
+	if background_texture == null:
 		return
-	var texture: Texture2D = background_textures[posmod(environment_index, background_textures.size())]
+	var texture: Texture2D = background_texture
 	var source_size := texture.get_size()
 	var draw_height := VIEW_H + 60.0
 	var source_width := minf(source_size.x, source_size.y * VIEW_W / draw_height)
