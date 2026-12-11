@@ -142,8 +142,7 @@ func _input(event: InputEvent) -> void:
 						_pause_run()
 					elif action in ["grenade", "ability", "weapon"]:
 						_perform_action(action)
-					elif action == "fire":
-						_fire_weapon(float(player.ability_time) > 0.0 and str(character_data.get("ability_kind", "")) == "overdrive")
+
 				else:
 					touch_points.erase(event.index)
 			else:
@@ -647,7 +646,8 @@ func _fire_weapon(overdrive: bool = false) -> void:
 		projectiles.append({"x":float(player.get("x", 0.0)) + firing_direction * 23.0, "y":float(player.get("y", 0.0)) + 23.0, "vx":vx, "vy":vy, "owner":"player", "damage":float(weapon.get("damage", 18.0)) * damage_multiplier * 1.25, "color":str(weapon.get("color", "#67f7ff")), "pierce":int(weapon.get("pierce", 0)), "splash":float(weapon.get("splash", 0.0)), "life":1.6, "grenade":false})
 	_add_particles(float(player.get("x", 0.0)) + firing_direction * 28.0, float(player.get("y", 0.0)) + 24.0, str(weapon.get("color", "#67f7ff")), 8)
 	_tutorial_action_seen("fire")
-	if audio: audio.play_sfx("shot")
+	if audio:
+		audio.call_deferred("play_sfx", "shot")
 
 func _throw_grenade() -> void:
 	if int(player.grenades) <= 0 or float(player.grenade_cd) > 0.0 or projectiles.size() >= MAX_PROJECTILES:
