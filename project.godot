@@ -3,7 +3,7 @@ config_version=5
 
 [application]
 config/name="Neon Hunters: Ultimate"
-config/version="1.4.2"
+config/version="1.5.0"
 run/main_scene="res://main.tscn"
 config/icon="res://art/app_icon.png"
 config/features=PackedStringArray("4.3", "GL Compatibility")

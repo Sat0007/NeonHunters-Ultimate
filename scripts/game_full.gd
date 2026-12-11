@@ -371,6 +371,7 @@ func _spawn_player() -> void:
 		"magnet_time": 0.0,
 		"grenades": 3,
 		"weapon": 0,
+		"weapon_level": 0,
 		"damage_mult": float(existing_upgrades.get("damage", 1.0)),
 		"speed_bonus": float(existing_upgrades.get("speed", 0.0)),
 		"upgrades": existing_upgrades.duplicate(true)
@@ -624,7 +625,7 @@ func _fire_weapon(overdrive: bool = false) -> void:
 		return
 	var weapon_index := posmod(int(player.get("weapon", 0)), Data.WEAPON_NAMES.size())
 	player["weapon"] = weapon_index
-	var weapon: Dictionary = Data.weapon(weapon_index)
+	var weapon: Dictionary = Data.weapon(weapon_index, int(player.get("weapon_level", 0)))
 	if weapon.is_empty():
 		return
 	var rapid_multiplier := 0.58 if float(player.get("rapid_fire_time", 0.0)) > 0.0 else 1.0
@@ -713,8 +714,10 @@ func _equip_weapon(index: int) -> Dictionary:
 	if player.is_empty() or Data.WEAPON_NAMES.is_empty():
 		return {}
 	var safe_index := posmod(index, Data.WEAPON_NAMES.size())
+	if safe_index != int(player.get("weapon", 0)):
+		player["weapon_level"] = 0
 	player["weapon"] = safe_index
-	return Data.weapon(safe_index)
+	return Data.weapon(safe_index, int(player.get("weapon_level", 0)))
 
 func _cycle_weapon(direction: int = 1) -> void:
 	if player.is_empty() or Data.WEAPON_NAMES.is_empty() or weapon_switch_cooldown > 0.0:
@@ -920,7 +923,7 @@ func _spawn_pickup(x: float, y: float, boss_reward: bool = false) -> void:
 	var weapon_count := maxi(1, Data.WEAPON_NAMES.size())
 	var current_weapon := clampi(int(player.get("weapon", 0)), 0, weapon_count - 1) if not player.is_empty() else 0
 	var first_upgrade := mini(current_weapon + 1, weapon_count - 1)
-	var weapon_index := randi_range(first_upgrade, weapon_count - 1)
+	var weapon_index := current_weapon if randf() < 0.28 else randi_range(first_upgrade, weapon_count - 1)
 	pickups.append({"x":x, "y":y, "base_y":y, "kind":kind, "weapon":weapon_index, "phase":randf_range(0.0, TAU)})
 
 func _collect_pickup(item: Dictionary) -> void:
@@ -928,8 +931,19 @@ func _collect_pickup(item: Dictionary) -> void:
 	var title := "FIELD CACHE"
 	match kind:
 		"weapon":
-			var weapon := _equip_weapon(int(item.get("weapon", player.get("weapon", 0))))
-			title = "WEAPON // " + str(weapon.get("name", "EQUIPPED"))
+			var dropped_index := posmod(int(item.get("weapon", player.get("weapon", 0))), Data.WEAPON_NAMES.size())
+			if dropped_index == int(player.get("weapon", 0)):
+				var current_level := int(player.get("weapon_level", 0))
+				if current_level < 3:
+					player["weapon_level"] = current_level + 1
+					var upgraded_weapon: Dictionary = Data.weapon(dropped_index, int(player.weapon_level))
+					title = "WEAPON OVERCLOCK // %s MK.%d" % [str(upgraded_weapon.get("name", "GUN")), int(player.weapon_level)]
+				else:
+					ultimate_charge = minf(100.0, ultimate_charge + 18.0)
+					title = "MAX MK.III // ULTIMATE +18%"
+			else:
+				var weapon := _equip_weapon(dropped_index)
+				title = "WEAPON // " + str(weapon.get("name", "EQUIPPED"))
 		"health":
 			player["hp"] = mini(int(player.get("max_hp", 100)), int(player.get("hp", 0)) + 50)
 			title = "MED KIT // +50 HP"
@@ -1525,9 +1539,9 @@ func _draw_hud() -> void:
 	if weapon_count > 0:
 		var weapon_index := posmod(int(player.get("weapon", 0)), weapon_count)
 		player["weapon"] = weapon_index
-		var weapon: Dictionary = Data.weapon(weapon_index)
+		var weapon: Dictionary = Data.weapon(weapon_index, int(player.get("weapon_level", 0)))
 		_draw_label(str(weapon.get("name", "VOLT PISTOL")), 340, 33, 15, Color(str(weapon.get("color", "#67f7ff"))), 280)
-		_draw_label("TIER %d  •  %02d / %02d" % [int(weapon.get("tier", 1)), weapon_index + 1, weapon_count], 340, 52, 11, Color("#c5d5e6"), 280)
+		_draw_label("TIER %d  •  MK.%d  •  %02d / %02d" % [int(weapon.get("tier", 1)), int(player.get("weapon_level", 0)), weapon_index + 1, weapon_count], 340, 52, 11, Color("#c5d5e6"), 280)
 	else:
 		_draw_label("WEAPON SYSTEM OFFLINE", 340, 40, 13, Color("#ff5a91"), 280)
 	draw_rect(Rect2(326, 66, 310, 29), Color(0.015, 0.025, 0.07, 0.88))

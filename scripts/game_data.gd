@@ -63,7 +63,7 @@ static func mission(number: int) -> Dictionary:
 		"reward": 100 + mission_number * 25
 	}
 
-static func weapon(index: int) -> Dictionary:
+static func weapon(index: int, overclock_level: int = 0) -> Dictionary:
 	var i: int = posmod(index, WEAPON_NAMES.size())
 	var tier: int = int(i / 5)
 	var profile: Dictionary = [
@@ -84,6 +84,15 @@ static func weapon(index: int) -> Dictionary:
 	profile["index"] = i
 	profile["color"] = ["#67f7ff", "#ff66bf", "#ffc05e", "#e9f4ff", "#9b73ff"][i % 5]
 	profile["splash"] = float(profile["splash"]) * scale + (12.0 * float(tier) if tier >= 4 else 0.0)
+	var mk_level := clampi(overclock_level, 0, 3)
+	profile["damage"] = float(profile["damage"]) * (1.0 + 0.28 * float(mk_level))
+	profile["rate"] = maxf(0.055, float(profile["rate"]) * pow(0.91, float(mk_level)))
+	profile["speed"] = float(profile["speed"]) * (1.0 + 0.06 * float(mk_level))
+	if mk_level >= 2:
+		profile["pierce"] = int(profile["pierce"]) + 1
+	if mk_level >= 3 and float(profile["spread"]) > 0.0:
+		profile["pellets"] = int(profile["pellets"]) + 1
+	profile["overclock"] = mk_level
 	profile["tier"] = tier + 1
 	return profile
 
