@@ -8,8 +8,14 @@ func _ready() -> void:
 	music_player = AudioStreamPlayer.new()
 	music_player.volume_db = -9.0
 	add_child(music_player)
+	var startup_timer := get_tree().create_timer(0.35)
+	startup_timer.timeout.connect(_start_music)
+
+func _start_music() -> void:
+	if not is_instance_valid(music_player):
+		return
 	music_player.stream = _make_music()
-	if music_enabled:
+	if music_enabled and not music_player.stream_paused:
 		music_player.play()
 
 func set_paused(paused: bool) -> void:
@@ -17,12 +23,12 @@ func set_paused(paused: bool) -> void:
 		music_player.stream_paused = true
 	else:
 		music_player.stream_paused = false
-		if not music_player.playing and music_enabled:
+		if music_player.stream != null and not music_player.playing and music_enabled:
 			music_player.play()
 
 func set_music_enabled(enabled: bool) -> void:
 	music_enabled = enabled
-	if enabled and not music_player.playing:
+	if enabled and music_player.stream != null and not music_player.playing:
 		music_player.play()
 	elif not enabled:
 		music_player.stop()
