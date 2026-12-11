@@ -31,6 +31,7 @@ Keep the printed Base64 value private while adding it as a GitHub Actions secret
 
 ## Device and policy checks
 
+- [x] Add an in-game Privacy screen with the local-save and no-network data summary, plus a link to the online policy draft.
 - [ ] Install the signed build from a Play testing track on multiple real Android phones; verify launch, tutorial, touch buttons, pause/resume, music/effects, save/load, orientation, backgrounding, and app update behavior.
 - [ ] Fix all freezes and crashes, and confirm gameplay and performance on both lower- and higher-end devices before requesting production access.
 - [ ] If this is a personal developer account created after November 13, 2023, run the required closed test with at least 12 testers continuously opted in for 14 days before applying for production access.
