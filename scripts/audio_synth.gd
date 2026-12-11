@@ -6,7 +6,7 @@ var music_player: AudioStreamPlayer
 var music_enabled := true
 var sfx_players: Array[AudioStreamPlayer] = []
 var sfx_streams: Dictionary = {}
-var sfx_pool_index := 0
+var sfx_pool_index := 1
 
 func _ready() -> void:
 	music_player = AudioStreamPlayer.new()
@@ -24,6 +24,8 @@ func _ready() -> void:
 	for i in range(SFX_POOL_SIZE):
 		var player := AudioStreamPlayer.new()
 		player.volume_db = -7.0
+		if i == 0:
+			player.stream = sfx_streams["shot"]
 		add_child(player)
 		sfx_players.append(player)
 	var startup_timer := get_tree().create_timer(0.35)
@@ -54,15 +56,23 @@ func set_music_enabled(enabled: bool) -> void:
 func play_sfx(kind: String) -> void:
 	if sfx_players.is_empty():
 		return
+	if kind == "shot":
+		var shot_player := sfx_players[0]
+		if not shot_player.playing:
+			shot_player.play()
+		return
+	if sfx_players.size() < 2:
+		return
 	var stream: AudioStream = sfx_streams.get(kind) as AudioStream
 	if stream == null:
 		return
+	var pool_size := sfx_players.size() - 1
 	var player := sfx_players[sfx_pool_index]
-	sfx_pool_index = (sfx_pool_index + 1) % sfx_players.size()
+	sfx_pool_index = 1 + posmod(sfx_pool_index, pool_size)
 	if player.playing:
 		player.stop()
 	player.stream = stream
-	player.volume_db = -4.0 if kind == "shot" else -7.0
+	player.volume_db = -7.0
 	player.play()
 
 func play_voice_cue(cue: String) -> void:
