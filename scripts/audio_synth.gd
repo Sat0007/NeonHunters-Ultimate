@@ -1,13 +1,31 @@
 extends Node
 
 const SAMPLE_RATE := 22050
+const SFX_POOL_SIZE := 8
 var music_player: AudioStreamPlayer
 var music_enabled := true
+var sfx_players: Array[AudioStreamPlayer] = []
+var sfx_streams: Dictionary = {}
+var sfx_pool_index := 0
 
 func _ready() -> void:
 	music_player = AudioStreamPlayer.new()
 	music_player.volume_db = -9.0
 	add_child(music_player)
+	sfx_streams = {
+		"shot": _make_shot(),
+		"jump": _make_tone(430.0, 0.16, 0),
+		"hit": _make_tone(160.0, 0.12, 2),
+		"explosion": _make_tone(84.0, 0.30, 2),
+		"pickup": _make_tone(780.0, 0.18, 0),
+		"boss": _make_tone(112.0, 0.42, 1),
+		"menu": _make_tone(520.0, 0.075, 0)
+	}
+	for i in range(SFX_POOL_SIZE):
+		var player := AudioStreamPlayer.new()
+		player.volume_db = -7.0
+		add_child(player)
+		sfx_players.append(player)
 	var startup_timer := get_tree().create_timer(0.35)
 	startup_timer.timeout.connect(_start_music)
 
@@ -34,43 +52,17 @@ func set_music_enabled(enabled: bool) -> void:
 		music_player.stop()
 
 func play_sfx(kind: String) -> void:
-	var frequency := 620.0
-	var duration := 0.11
-	var wave := 0
-	match kind:
-		"shot":
-			frequency = 960.0
-			duration = 0.055
-			wave = 1
-		"jump":
-			frequency = 430.0
-			duration = 0.16
-		"hit":
-			frequency = 160.0
-			duration = 0.12
-			wave = 2
-		"explosion":
-			frequency = 84.0
-			duration = 0.30
-			wave = 2
-		"pickup":
-			frequency = 780.0
-			duration = 0.18
-		"boss":
-			frequency = 112.0
-			duration = 0.42
-			wave = 1
-		"menu":
-			frequency = 520.0
-			duration = 0.075
-	var player := AudioStreamPlayer.new()
-	player.volume_db = -7.0
-	player.stream = _make_tone(frequency, duration, wave)
-	if kind == "shot":
-		player.volume_db = -4.0
-		player.stream = _make_shot()
-	add_child(player)
-	player.finished.connect(player.queue_free)
+	if sfx_players.is_empty():
+		return
+	var stream: AudioStream = sfx_streams.get(kind) as AudioStream
+	if stream == null:
+		return
+	var player := sfx_players[sfx_pool_index]
+	sfx_pool_index = (sfx_pool_index + 1) % sfx_players.size()
+	if player.playing:
+		player.stop()
+	player.stream = stream
+	player.volume_db = -4.0 if kind == "shot" else -7.0
 	player.play()
 
 func play_voice_cue(cue: String) -> void:

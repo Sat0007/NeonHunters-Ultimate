@@ -7,6 +7,9 @@ const VIEW_W := 960.0
 const VIEW_H := 540.0
 const FLOOR_Y := 432.0
 const GRAVITY := 1520.0
+const MAX_PROJECTILES := 220
+const MAX_PARTICLES := 420
+const MAX_PICKUPS := 80
 const SAVE_PATH := "user://neon_hunters.save"
 const BACKGROUND_PATHS := [
 	"res://art/backgrounds/neon_district.jpg",
@@ -606,7 +609,7 @@ func _joy_button(button: int) -> bool:
 func _fire_weapon(overdrive: bool = false) -> void:
 	if player.is_empty() or Data.WEAPON_NAMES.is_empty():
 		return
-	if float(player.get("cooldown", 0.0)) > 0.0:
+	if float(player.get("cooldown", 0.0)) > 0.0 or projectiles.size() >= MAX_PROJECTILES:
 		return
 	var weapon_index := posmod(int(player.get("weapon", 0)), Data.WEAPON_NAMES.size())
 	player["weapon"] = weapon_index
@@ -622,6 +625,8 @@ func _fire_weapon(overdrive: bool = false) -> void:
 	if float(player.get("damage_boost_time", 0.0)) > 0.0:
 		damage_multiplier *= 1.75
 	for i in range(pellet_count):
+		if projectiles.size() >= MAX_PROJECTILES:
+			break
 		var centered := float(i) - float(pellet_count - 1) * 0.5
 		var angle := centered * float(weapon.get("spread", 0.0))
 		var speed := float(weapon.get("speed", 820.0))
@@ -633,7 +638,7 @@ func _fire_weapon(overdrive: bool = false) -> void:
 	if audio: audio.play_sfx("shot")
 
 func _throw_grenade() -> void:
-	if int(player.grenades) <= 0 or float(player.grenade_cd) > 0.0:
+	if int(player.grenades) <= 0 or float(player.grenade_cd) > 0.0 or projectiles.size() >= MAX_PROJECTILES:
 		return
 	player.grenades = int(player.grenades) - 1
 	player.grenade_cd = 0.65
@@ -799,6 +804,8 @@ func _enemy_shoot(enemy: Dictionary, volley: int) -> void:
 			"charge":
 				shot_count = 1
 	for i in range(shot_count):
+		if projectiles.size() >= MAX_PROJECTILES:
+			break
 		var offset := (float(i) - float(shot_count - 1) * 0.5) * shot_spread
 		projectiles.append({"x":origin_x, "y":origin_y, "vx":cos(angle + offset) * speed, "vy":sin(angle + offset) * speed, "owner":"enemy", "damage":float(enemy.damage), "color":"#ff4e78", "pierce":0, "splash":0.0, "life":2.7, "grenade":false})
 
@@ -843,6 +850,8 @@ func _explode(x: float, y: float, radius: float, damage: float) -> void:
 	if audio: audio.play_sfx("explosion")
 
 func _spawn_pickup(x: float, y: float, boss_reward: bool = false) -> void:
+	if pickups.size() >= MAX_PICKUPS:
+		return
 	var roll := randf()
 	var kind := "weapon"
 	if boss_reward:
@@ -935,6 +944,8 @@ func _update_particles(delta: float) -> void:
 
 func _add_particles(x: float, y: float, color: String, amount: int) -> void:
 	for i in range(amount):
+		if particles.size() >= MAX_PARTICLES:
+			break
 		particles.append({"x":x, "y":y, "vx":randf_range(-145.0, 145.0), "vy":randf_range(-180.0, 35.0), "life":randf_range(0.14, 0.46), "color":color, "size":randi_range(2, 5)})
 
 func _complete_story_mission() -> void:
