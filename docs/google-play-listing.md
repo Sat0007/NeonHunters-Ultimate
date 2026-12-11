@@ -33,9 +33,9 @@ Play offline after installation. Connect a compatible Bluetooth controller or us
 
 ## Store assets still needed
 
-- 512 × 512 px high-resolution store icon. The existing in-game launcher icon is only 256 × 256 px.
-- 1024 × 500 px feature graphic.
-- Real, uncropped gameplay screenshots from the release candidate on supported phones. Capture the title, active gameplay, and at least one mode or character selection screen.
-- Verify the current Play Console image dimensions and screenshot count when creating the listing.
+- Store icon (512 × 512): [play-store-icon-512.png](../store-assets/play-store-icon-512.png).
+- Feature graphic (1024 × 500): [play-feature-graphic-1024x500.png](../store-assets/play-feature-graphic-1024x500.png).
+- Still needed: real, uncropped gameplay screenshots from the release candidate on supported phones. Capture the title, active gameplay, and at least one mode or character selection screen.
+- Verify the current Play Console screenshot count when creating the listing. The icon and feature graphic are original marketing artwork, not gameplay screenshots.
 
 Do not use concept art or generated mockups as gameplay screenshots. Audit every included image, sound, font, and other asset for commercial-use rights before publishing.
