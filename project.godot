@@ -2,11 +2,11 @@
 config_version=5
 
 [application]
-config/name="Neon Hunters: Ultimate"
-config/version="1.5.0"
+config/name="Neon Hunters: Ultimate (Vulkan QA)"
+config/version="1.5.1"
 run/main_scene="res://main.tscn"
 config/icon="res://art/app_icon.png"
-config/features=PackedStringArray("4.3", "GL Compatibility")
+config/features=PackedStringArray("4.3", "Mobile")
 
 [display]
 window/size/viewport_width=960
@@ -19,7 +19,7 @@ window/energy_saving/keep_screen_on=true
 
 [rendering]
 renderer/rendering_method="gl_compatibility"
-renderer/rendering_method.mobile="gl_compatibility"
+renderer/rendering_method.mobile="mobile"
 textures/default_filters/use_nearest_mipmap_filter=false
 textures/canvas_textures/default_texture_filter=0
 textures/vram_compression/import_etc2_astc=true
