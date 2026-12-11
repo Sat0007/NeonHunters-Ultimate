@@ -73,12 +73,17 @@ static func weapon(index: int) -> Dictionary:
 		{"damage":42.0, "rate":0.72, "speed":1180.0, "spread":0.0, "pellets":1, "pierce":2, "splash":0.0},
 		{"damage":26.0, "rate":0.36, "speed":900.0, "spread":0.06, "pellets":2, "pierce":1, "splash":18.0}
 	][i % 5].duplicate(true)
-	var scale: float = 1.0 + float(tier) * 0.16
+	var scale: float = 1.0 + float(tier) * 0.19
 	profile["damage"] = float(profile["damage"]) * scale
+	profile["rate"] = maxf(0.075, float(profile["rate"]) * (1.0 - float(tier) * 0.035))
+	profile["speed"] = float(profile["speed"]) * (1.0 + float(tier) * 0.045)
+	profile["pierce"] = int(profile["pierce"]) + int(tier / 2)
+	if tier >= 3 and float(profile["spread"]) > 0.0:
+		profile["pellets"] = int(profile["pellets"]) + 1
 	profile["name"] = WEAPON_NAMES[i]
 	profile["index"] = i
 	profile["color"] = ["#67f7ff", "#ff66bf", "#ffc05e", "#e9f4ff", "#9b73ff"][i % 5]
-	profile["splash"] = float(profile["splash"]) * scale
+	profile["splash"] = float(profile["splash"]) * scale + (12.0 * float(tier) if tier >= 4 else 0.0)
 	profile["tier"] = tier + 1
 	return profile
 

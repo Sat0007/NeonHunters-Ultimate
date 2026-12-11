@@ -11,7 +11,8 @@ An offline cyberpunk run-and-gun game for Android. The project remains compatibl
 ## Game content
 
 - Three playable hunters: Shadow, Titan, and Rex-9, each with different movement, resilience, and a special ability.
-- Twenty-five selectable weapons with distinct fire rates, shot patterns, piercing, and blast effects.
+- Twenty-five selectable weapons across five upgrade tiers, with distinct fire rates, shot patterns, piercing, and blast effects.
+- Combat drops include weapon upgrades, medkits, shards, rapid fire, damage overcharge, shields, grenade kits, and a pickup magnet. Bosses drop guaranteed rewards.
 - Thirty named enemy variants using six combat archetypes, plus twelve bosses with different stats, attack patterns, and two-phase behavior.
 - Eight themed environments with distinct palettes, skyline dressing, floor hazards, platforms, and saveable campaign progression.
 - Touchscreen controls with an in-game layout editor for moving and resizing buttons, left-handed layout, and visibility controls; Bluetooth/gamepad support and desktop keyboard controls.

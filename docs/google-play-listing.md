@@ -25,7 +25,8 @@ The city has fallen into the neon dark. Pick a hunter, lock in your loadout, and
 - Rex-9 is an advanced robotic fighter with a specialized ability.
 
 **Build your loadout**
-- Unlock and switch between 25 weapons with different firing patterns.
+- Cycle through 25 weapons across five power tiers, with different firing patterns and progressively stronger effects.
+- Collect weapon upgrades, health, shards, rapid-fire boosts, damage overcharge, shields, grenade kits, and magnetic loot. Bosses drop guaranteed rewards.
 - Use hunter skills, grenades, and environmental hazards to control the fight.
 - Save campaign progress and tune the touchscreen layout for your play style.
 

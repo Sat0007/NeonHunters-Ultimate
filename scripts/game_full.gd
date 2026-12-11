@@ -68,6 +68,8 @@ var boss_spawned := false
 var current_upgrade := 0
 var unlocked_mission := 1
 var music_on := true
+var pickup_notice := ""
+var pickup_notice_time := 0.0
 var tutorial_active := false
 var tutorial_completed := false
 var tutorial_step := 0
@@ -357,12 +359,18 @@ func _spawn_player() -> void:
 		"invuln": 0.0,
 		"ability_cd": 0.0,
 		"ability_time": 0.0,
+		"damage_boost_time": 0.0,
+		"rapid_fire_time": 0.0,
+		"shield_time": 0.0,
+		"magnet_time": 0.0,
 		"grenades": 3,
 		"weapon": 0,
 		"damage_mult": float(existing_upgrades.get("damage", 1.0)),
 		"speed_bonus": float(existing_upgrades.get("speed", 0.0)),
 		"upgrades": existing_upgrades.duplicate(true)
 	}
+	pickup_notice = ""
+	pickup_notice_time = 0.0
 	projectiles.clear()
 	pickups.clear()
 	particles.clear()
@@ -508,6 +516,11 @@ func _update_run(delta: float) -> void:
 	player.invuln = maxf(0.0, float(player.invuln) - delta)
 	player.ability_cd = maxf(0.0, float(player.ability_cd) - delta)
 	player.ability_time = maxf(0.0, float(player.ability_time) - delta)
+	player.damage_boost_time = maxf(0.0, float(player.get("damage_boost_time", 0.0)) - delta)
+	player.rapid_fire_time = maxf(0.0, float(player.get("rapid_fire_time", 0.0)) - delta)
+	player.shield_time = maxf(0.0, float(player.get("shield_time", 0.0)) - delta)
+	player.magnet_time = maxf(0.0, float(player.get("magnet_time", 0.0)) - delta)
+	pickup_notice_time = maxf(0.0, pickup_notice_time - delta)
 	_update_player(delta)
 	_update_projectiles(delta)
 	_update_enemies(delta)
@@ -591,20 +604,31 @@ func _joy_button(button: int) -> bool:
 	return false
 
 func _fire_weapon(overdrive: bool = false) -> void:
-	if float(player.cooldown) > 0.0:
+	if player.is_empty() or Data.WEAPON_NAMES.is_empty():
 		return
-	var weapon: Dictionary = Data.weapon(int(player.weapon))
-	var rate: float = float(weapon.rate) * (0.58 if overdrive else 1.0)
-	player.cooldown = maxf(0.065, rate)
-	var pellet_count: int = int(weapon.pellets)
-	var firing_direction := float(player.face)
+	if float(player.get("cooldown", 0.0)) > 0.0:
+		return
+	var weapon_index := posmod(int(player.get("weapon", 0)), Data.WEAPON_NAMES.size())
+	player["weapon"] = weapon_index
+	var weapon: Dictionary = Data.weapon(weapon_index)
+	if weapon.is_empty():
+		return
+	var rapid_multiplier := 0.58 if float(player.get("rapid_fire_time", 0.0)) > 0.0 else 1.0
+	var ability_multiplier := 0.58 if overdrive else 1.0
+	player["cooldown"] = maxf(0.065, float(weapon.get("rate", 0.25)) * rapid_multiplier * ability_multiplier)
+	var pellet_count: int = maxi(1, int(weapon.get("pellets", 1)))
+	var firing_direction := float(player.get("face", 1))
+	var damage_multiplier := float(player.get("damage_mult", 1.0))
+	if float(player.get("damage_boost_time", 0.0)) > 0.0:
+		damage_multiplier *= 1.75
 	for i in range(pellet_count):
 		var centered := float(i) - float(pellet_count - 1) * 0.5
-		var angle := centered * float(weapon.spread)
-		var vx := firing_direction * float(weapon.speed) * cos(angle)
-		var vy := float(weapon.speed) * sin(angle)
-		projectiles.append({"x":float(player.x) + firing_direction * 23.0, "y":float(player.y) + 23.0, "vx":vx, "vy":vy, "owner":"player", "damage":float(weapon.damage) * float(player.damage_mult) * 1.25, "color":str(weapon.color), "pierce":int(weapon.pierce), "splash":float(weapon.splash), "life":1.6, "grenade":false})
-	_add_particles(float(player.x) + firing_direction * 28.0, float(player.y) + 24.0, str(weapon.color), 8)
+		var angle := centered * float(weapon.get("spread", 0.0))
+		var speed := float(weapon.get("speed", 820.0))
+		var vx := firing_direction * speed * cos(angle)
+		var vy := speed * sin(angle)
+		projectiles.append({"x":float(player.get("x", 0.0)) + firing_direction * 23.0, "y":float(player.get("y", 0.0)) + 23.0, "vx":vx, "vy":vy, "owner":"player", "damage":float(weapon.get("damage", 18.0)) * damage_multiplier * 1.25, "color":str(weapon.get("color", "#67f7ff")), "pierce":int(weapon.get("pierce", 0)), "splash":float(weapon.get("splash", 0.0)), "life":1.6, "grenade":false})
+	_add_particles(float(player.get("x", 0.0)) + firing_direction * 28.0, float(player.get("y", 0.0)) + 24.0, str(weapon.get("color", "#67f7ff")), 8)
 	_tutorial_action_seen("fire")
 	if audio: audio.play_sfx("shot")
 
@@ -636,17 +660,36 @@ func _use_ability() -> void:
 			player.ability_cd = 9.0
 	if audio: audio.play_sfx("pickup")
 
+func _equip_weapon(index: int) -> Dictionary:
+	if player.is_empty() or Data.WEAPON_NAMES.is_empty():
+		return {}
+	var safe_index := posmod(index, Data.WEAPON_NAMES.size())
+	player["weapon"] = safe_index
+	return Data.weapon(safe_index)
+
+func _cycle_weapon(direction: int = 1) -> void:
+	if player.is_empty() or Data.WEAPON_NAMES.is_empty() or weapon_switch_cooldown > 0.0:
+		return
+	var current_index := posmod(int(player.get("weapon", 0)), Data.WEAPON_NAMES.size())
+	var step := 1 if direction >= 0 else -1
+	var next_index := posmod(current_index + step, Data.WEAPON_NAMES.size())
+	var weapon := _equip_weapon(next_index)
+	if weapon.is_empty():
+		return
+	weapon_switch_cooldown = 0.18
+	pickup_notice = "EQUIPPED // " + str(weapon.get("name", "WEAPON"))
+	pickup_notice_time = 0.85
+	_tutorial_action_seen("weapon")
+	queue_redraw()
+
 func _perform_action(action: String, direction: int = 1) -> void:
+	if screen != Screens.PLAY or player.is_empty():
+		return
 	match action:
 		"grenade": _throw_grenade()
 		"ability": _use_ability()
 		"pause": _pause_run()
-		"weapon":
-			if weapon_switch_cooldown <= 0.0:
-				player.weapon = posmod(int(player.weapon) + direction, Data.WEAPON_NAMES.size())
-				weapon_switch_cooldown = 0.18
-				_tutorial_action_seen("weapon")
-				if audio: audio.play_sfx("menu")
+		"weapon": _cycle_weapon(direction)
 
 func _update_projectiles(delta: float) -> void:
 	for i in range(projectiles.size() - 1, -1, -1):
@@ -772,19 +815,23 @@ func _damage_enemy(index: int, amount: float, shot_direction: float) -> void:
 		score += int(enemy.score)
 		shards += 1 if bool(enemy.boss) else (1 if randf() < 0.28 else 0)
 		_add_particles(float(enemy.x), float(enemy.y) + 24.0, str(enemy.color), 15 if not bool(enemy.boss) else 36)
-		if randf() < (0.32 if bool(enemy.boss) else 0.12):
-			_spawn_pickup(float(enemy.x), float(enemy.y))
 		if bool(enemy.boss):
+			_spawn_pickup(float(enemy.x) - 24.0, float(enemy.y), true)
+			_spawn_pickup(float(enemy.x) + 24.0, float(enemy.y), false)
 			boss_spawned = false
 			if audio: audio.play_voice_cue("clear")
+		elif randf() < 0.18:
+			_spawn_pickup(float(enemy.x), float(enemy.y))
 		if audio: audio.play_sfx("explosion")
 
 func _damage_player(amount: float) -> void:
-	if float(player.invuln) > 0.0 or float(player.ability_time) > 0.0 and str(character_data.ability_kind) == "shield":
+	if player.is_empty():
 		return
-	player.hp = float(player.hp) - amount
-	player.invuln = 0.48
-	_add_particles(float(player.x) + 12.0, float(player.y) + 24.0, "#ff365f", 8)
+	if float(player.get("invuln", 0.0)) > 0.0 or float(player.get("shield_time", 0.0)) > 0.0 or (float(player.get("ability_time", 0.0)) > 0.0 and str(character_data.get("ability_kind", "")) == "shield"):
+		return
+	player["hp"] = float(player.get("hp", 0.0)) - amount
+	player["invuln"] = 0.48
+	_add_particles(float(player.get("x", 0.0)) + 12.0, float(player.get("y", 0.0)) + 24.0, "#ff365f", 8)
 	if audio: audio.play_sfx("hit")
 
 func _explode(x: float, y: float, radius: float, damage: float) -> void:
@@ -795,22 +842,79 @@ func _explode(x: float, y: float, radius: float, damage: float) -> void:
 			_damage_enemy(i, damage * (1.0 - absf(float(enemy.x) - x) / maxf(1.0, radius)), signf(float(enemy.x) - x))
 	if audio: audio.play_sfx("explosion")
 
-func _spawn_pickup(x: float, y: float) -> void:
+func _spawn_pickup(x: float, y: float, boss_reward: bool = false) -> void:
 	var roll := randf()
-	var kind := "weapon" if roll < 0.55 else ("health" if roll < 0.82 else "shard")
-	pickups.append({"x":x, "y":y, "kind":kind, "weapon":randi_range(1, Data.WEAPON_NAMES.size() - 1), "phase":randf_range(0.0, TAU)})
+	var kind := "weapon"
+	if boss_reward:
+		if roll < 0.48: kind = "weapon"
+		elif roll < 0.70: kind = "damage"
+		elif roll < 0.86: kind = "shield"
+		else: kind = "magnet"
+	else:
+		if roll < 0.23: kind = "weapon"
+		elif roll < 0.42: kind = "health"
+		elif roll < 0.58: kind = "shard"
+		elif roll < 0.70: kind = "rapid"
+		elif roll < 0.81: kind = "damage"
+		elif roll < 0.90: kind = "shield"
+		elif roll < 0.96: kind = "grenade"
+		else: kind = "magnet"
+	var weapon_count := maxi(1, Data.WEAPON_NAMES.size())
+	var current_weapon := clampi(int(player.get("weapon", 0)), 0, weapon_count - 1) if not player.is_empty() else 0
+	var first_upgrade := mini(current_weapon + 1, weapon_count - 1)
+	var weapon_index := randi_range(first_upgrade, weapon_count - 1)
+	pickups.append({"x":x, "y":y, "base_y":y, "kind":kind, "weapon":weapon_index, "phase":randf_range(0.0, TAU)})
+
+func _collect_pickup(item: Dictionary) -> void:
+	var kind := str(item.get("kind", "shard"))
+	var title := "FIELD CACHE"
+	match kind:
+		"weapon":
+			var weapon := _equip_weapon(int(item.get("weapon", player.get("weapon", 0))))
+			title = "WEAPON // " + str(weapon.get("name", "EQUIPPED"))
+		"health":
+			player["hp"] = mini(int(player.get("max_hp", 100)), int(player.get("hp", 0)) + 50)
+			title = "MED KIT // +50 HP"
+		"shard":
+			shards += 5
+			title = "SHARD CACHE // +5"
+		"rapid":
+			player["rapid_fire_time"] = 12.0
+			title = "RAPID FIRE // 12 SEC"
+		"damage":
+			player["damage_boost_time"] = 12.0
+			title = "OVERCHARGE // DAMAGE UP"
+		"shield":
+			player["shield_time"] = 9.0
+			player["invuln"] = 0.4
+			title = "AEGIS CORE // SHIELD UP"
+		"grenade":
+			player["grenades"] = mini(9, int(player.get("grenades", 0)) + 3)
+			title = "GRENADE KIT // +3"
+		"magnet":
+			player["magnet_time"] = 12.0
+			title = "SHARD MAGNET // 12 SEC"
+	pickup_notice = title
+	pickup_notice_time = 1.35
+	if audio: audio.play_sfx("pickup")
 
 func _update_pickups(delta: float) -> void:
+	if player.is_empty():
+		return
+	var player_center := Vector2(float(player.get("x", 0.0)) + float(player.get("w", 28.0)) * 0.5, float(player.get("y", 0.0)) + float(player.get("h", 58.0)) * 0.5)
 	for i in range(pickups.size() - 1, -1, -1):
 		var item: Dictionary = pickups[i]
-		item.phase = float(item.phase) + delta * 3.0
-		item.y = float(item.y) + sin(float(item.phase)) * delta * 8.0
-		if absf(float(item.x) - float(player.x)) < 30.0 and absf(float(item.y) - float(player.y)) < 55.0:
-			match str(item.kind):
-				"weapon": player.weapon = int(item.weapon)
-				"health": player.hp = mini(int(player.max_hp), int(player.hp) + 35)
-				"shard": shards += 5
-			if audio: audio.play_sfx("pickup")
+		var phase := float(item.get("phase", 0.0)) + delta * 3.0
+		item["phase"] = phase
+		item["y"] = float(item.get("base_y", item.get("y", 0.0))) + sin(phase) * 9.0
+		if float(player.get("magnet_time", 0.0)) > 0.0:
+			var dx := player_center.x - float(item.get("x", 0.0))
+			var dy := player_center.y - float(item.get("y", 0.0))
+			if absf(dx) < 360.0 and absf(dy) < 220.0:
+				item["x"] = move_toward(float(item.get("x", 0.0)), player_center.x, delta * 520.0)
+				item["y"] = move_toward(float(item.get("y", 0.0)), player_center.y, delta * 520.0)
+		if Vector2(float(item.get("x", 0.0)), float(item.get("y", 0.0))).distance_to(player_center) < 42.0:
+			_collect_pickup(item)
 			pickups.remove_at(i)
 
 func _update_hazards(delta: float) -> void:
@@ -1133,6 +1237,7 @@ func _draw_stage() -> void:
 	_draw_player()
 	_draw_particles()
 	_draw_hud()
+	_draw_pickup_notice()
 	_draw_touch_controls()
 	if level_banner > 0.0:
 		var alpha := minf(0.86, level_banner)
@@ -1312,15 +1417,26 @@ func _draw_projectiles() -> void:
 			draw_rect(Rect2(x - width * 0.5 - 5, y - 1, width + 8, 2), Color(tint, 0.3))
 
 func _draw_pickups() -> void:
+	var icons := {"weapon":"WPN", "health":"HP", "shard":"SHD", "rapid":"RAP", "damage":"DMG", "shield":"AEG", "grenade":"BMB", "magnet":"MAG"}
 	for item in pickups:
-		var x: float = float(item.x) - camera_x
-		var y: float = float(item.y)
+		var x: float = float(item.get("x", 0.0)) - camera_x
+		var y: float = float(item.get("y", 0.0))
+		if x < -32.0 or x > VIEW_W + 32.0:
+			continue
+		var kind := str(item.get("kind", "shard"))
 		var tint := Color("#67f7ff")
-		if str(item.kind) == "health": tint = Color("#7dff9c")
-		elif str(item.kind) == "shard": tint = Color("#ffcf61")
-		draw_rect(Rect2(x - 10, y - 10, 20, 20), Color(tint, 0.18))
-		draw_rect(Rect2(x - 5, y - 8, 10, 16), tint)
-		draw_rect(Rect2(x - 8, y - 5, 16, 10), tint)
+		match kind:
+			"health": tint = Color("#7dff9c")
+			"shard": tint = Color("#ffcf61")
+			"rapid": tint = Color("#ffe66d")
+			"damage": tint = Color("#ff5a91")
+			"shield": tint = Color("#7c9dff")
+			"grenade": tint = Color("#ff9b38")
+			"magnet": tint = Color("#b47bff")
+		draw_circle(Vector2(x, y), 16.0, Color(tint, 0.17))
+		draw_rect(Rect2(x - 10.0, y - 10.0, 20.0, 20.0), Color("#11172d", 0.94))
+		draw_rect(Rect2(x - 10.0, y - 10.0, 20.0, 20.0), tint, false, 2.0)
+		_draw_label(str(icons.get(kind, "?")), x - 14.0, y + 4.0, 8, Color("#f5fbff"), 28.0)
 
 func _draw_particles() -> void:
 	for p in particles:
@@ -1329,18 +1445,26 @@ func _draw_particles() -> void:
 
 func _draw_hud() -> void:
 	var neon := Color(str(environment_data.get("neon", "#31efff")))
-	var hp_ratio := clampf(float(player.hp) / maxf(1.0, float(player.max_hp)), 0.0, 1.0)
+	var hp := int(player.get("hp", 0))
+	var max_hp := maxi(1, int(player.get("max_hp", 1)))
+	var hp_ratio := clampf(float(hp) / float(max_hp), 0.0, 1.0)
 	draw_rect(Rect2(13, 12, 300, 76), Color(0.015, 0.025, 0.07, 0.88))
-	_draw_label("%s  //  %03d / %03d HP" % [str(character_data.get("name", "HUNTER")), int(player.hp), int(player.max_hp)], 25, 34, 13, Color("#eafaff"), 275)
+	_draw_label("%s  //  %03d / %03d HP" % [str(character_data.get("name", "HUNTER")), hp, max_hp], 25, 34, 13, Color("#eafaff"), 275)
 	draw_rect(Rect2(25, 43, 268, 12), Color("#382439"))
 	draw_rect(Rect2(25, 43, 268.0 * hp_ratio, 12), Color("#ff477e"))
 	draw_rect(Rect2(25, 43, 268.0 * hp_ratio, 3), Color("#ff9cae"))
 	_draw_label("SCORE %07d" % score, 25, 75, 13, Color("#ffe7ae"), 140)
 	_draw_label("SHARDS %03d" % shards, 170, 75, 13, Color("#ffc65e"), 125)
 	draw_rect(Rect2(326, 12, 310, 48), Color(0.015, 0.025, 0.07, 0.82))
-	var weapon := Data.weapon(int(player.weapon))
-	_draw_label(str(weapon.name), 340, 33, 15, Color(str(weapon.color)), 280)
-	_draw_label("Q / E  •  %02d OF 25" % (int(player.weapon) + 1), 340, 52, 11, Color("#c5d5e6"), 280)
+	var weapon_count := Data.WEAPON_NAMES.size()
+	if weapon_count > 0:
+		var weapon_index := posmod(int(player.get("weapon", 0)), weapon_count)
+		player["weapon"] = weapon_index
+		var weapon: Dictionary = Data.weapon(weapon_index)
+		_draw_label(str(weapon.get("name", "VOLT PISTOL")), 340, 33, 15, Color(str(weapon.get("color", "#67f7ff"))), 280)
+		_draw_label("TIER %d  •  %02d / %02d" % [int(weapon.get("tier", 1)), weapon_index + 1, weapon_count], 340, 52, 11, Color("#c5d5e6"), 280)
+	else:
+		_draw_label("WEAPON SYSTEM OFFLINE", 340, 40, 13, Color("#ff5a91"), 280)
 	draw_rect(Rect2(660, 12, 205, 48), Color(0.015, 0.025, 0.07, 0.82))
 	_draw_label(str(environment_data.get("name", "NEON DISTRICT")), 671, 32, 12, neon, 182)
 	var mission_hint := "WAVE %02d" % wave_number if run_mode == "SURVIVAL" else ("BOSS %02d / 12" % (boss_rush_index + 1) if run_mode == "BOSS RUSH" else "OP %02d / 24" % campaign_mission)
@@ -1349,9 +1473,16 @@ func _draw_hud() -> void:
 	draw_rect(pause_rect, Color(0.015, 0.025, 0.07, 0.92))
 	draw_rect(Rect2(pause_rect.position.x + 4.0, pause_rect.position.y + 4.0, pause_rect.size.x - 8.0, pause_rect.size.y - 8.0), Color("#1b2940"))
 	_draw_label("Ⅱ", pause_rect.position.x + 4.0, pause_rect.position.y + 35.0, 24, neon, pause_rect.size.x - 8.0)
-	_draw_label("GRENADES %d" % int(player.grenades), 18, 109, 12, Color("#ffbd65"), 150)
+	_draw_label("GRENADES %d" % int(player.get("grenades", 0)), 18, 109, 12, Color("#ffbd65"), 150)
+	var buffs: Array[String] = []
+	if float(player.get("damage_boost_time", 0.0)) > 0.0: buffs.append("DMG %d" % int(ceil(float(player.damage_boost_time))))
+	if float(player.get("rapid_fire_time", 0.0)) > 0.0: buffs.append("RAPID %d" % int(ceil(float(player.rapid_fire_time))))
+	if float(player.get("shield_time", 0.0)) > 0.0: buffs.append("SHIELD %d" % int(ceil(float(player.shield_time))))
+	if float(player.get("magnet_time", 0.0)) > 0.0: buffs.append("MAGNET %d" % int(ceil(float(player.magnet_time))))
+	if not buffs.is_empty():
+		_draw_label("BUFFS  •  " + "  ".join(buffs), 180, 110, 10, Color("#b8f5ff"), 680)
 	if run_mode == "STORY":
-		var progress := clampf(float(player.x) / maxf(1.0, world_width), 0.0, 1.0)
+		var progress := clampf(float(player.get("x", 0.0)) / maxf(1.0, world_width), 0.0, 1.0)
 		draw_rect(Rect2(735, 66, 210, 7), Color("#35253c"))
 		draw_rect(Rect2(735, 66, 210.0 * progress, 7), neon)
 		_draw_label("DISTRICT %d%%" % int(progress * 100), 735, 89, 11, Color("#d8e7f5"), 210)
@@ -1361,6 +1492,14 @@ func _draw_hud() -> void:
 			draw_rect(Rect2(285, 99, 390.0 * clampf(float(enemy.hp) / maxf(1.0, float(enemy.max_hp)), 0.0, 1.0), 9), Color("#ff477e"))
 			_draw_label(str(enemy.name), 285, 94, 11, Color("#ffe7ae"), 390)
 			break
+
+func _draw_pickup_notice() -> void:
+	if pickup_notice_time <= 0.0 or pickup_notice == "":
+		return
+	var box := Rect2(333, 372, 294, 34)
+	draw_rect(box, Color(0.015, 0.025, 0.07, 0.9))
+	draw_rect(box, Color("#31efff", 0.62), false, 1.5)
+	_draw_label(pickup_notice, box.position.x + 4.0, box.position.y + 22.0, 12, Color("#f1fbff"), box.size.x - 8.0)
 
 func _draw_touch_controls() -> void:
 	for control in _touch_control_layout():
