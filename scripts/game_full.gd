@@ -8,8 +8,9 @@ const VIEW_H := 540.0
 const FLOOR_Y := 432.0
 const GRAVITY := 1520.0
 const SAVE_PATH := "user://neon_hunters.save"
+const PRIVACY_POLICY_URL := "https://github.com/Sat0007/NeonHunters-Ultimate/blob/main/docs/privacy-policy.html"
 
-enum Screens { TITLE, CHARACTER, BRIEFING, PLAY, PAUSE, UPGRADE, CLEAR, GAME_OVER, CONTROLS }
+enum Screens { TITLE, CHARACTER, BRIEFING, PLAY, PAUSE, UPGRADE, CLEAR, GAME_OVER, CONTROLS, PRIVACY }
 
 const TUTORIAL_STEPS := [
 	{"action":"move", "title":"MOVE", "detail":"Hold LEFT or RIGHT to move through the district."},
@@ -182,7 +183,7 @@ func _input(event: InputEvent) -> void:
 				_pause_run()
 			elif screen == Screens.PAUSE:
 				_resume_run()
-			elif screen == Screens.CONTROLS:
+			elif screen == Screens.CONTROLS or screen == Screens.PRIVACY:
 				screen = Screens.TITLE
 		elif screen == Screens.PLAY and event.keycode == KEY_K:
 			_perform_action("grenade")
@@ -252,13 +253,14 @@ func _handle_confirm() -> void:
 			else: _return_to_title()
 		Screens.GAME_OVER:
 			_return_to_title()
-		Screens.CONTROLS:
+		Screens.CONTROLS, Screens.PRIVACY:
 			screen = Screens.TITLE
 
 func _handle_menu_tap(p: Vector2) -> void:
 	match screen:
 		Screens.TITLE:
 			if _controls_entry_rect().has_point(p): screen = Screens.CONTROLS
+			elif _privacy_entry_rect().has_point(p): screen = Screens.PRIVACY
 			elif p.y >= 260.0 and p.y < 340.0: _choose_mode("STORY")
 			elif p.y >= 340.0 and p.y < 414.0: _choose_mode("SURVIVAL")
 			elif p.y >= 414.0 and p.y < 490.0: _choose_mode("BOSS RUSH")
@@ -291,6 +293,9 @@ func _handle_menu_tap(p: Vector2) -> void:
 			else: _return_to_title()
 		Screens.CONTROLS:
 			_handle_control_editor_tap(p)
+		Screens.PRIVACY:
+			if _privacy_open_rect().has_point(p): OS.shell_open(PRIVACY_POLICY_URL)
+			elif _privacy_back_rect().has_point(p): screen = Screens.TITLE
 
 func _choose_mode(mode_name: String) -> void:
 	run_mode = mode_name
@@ -968,6 +973,15 @@ func _touch_control_layout() -> Array:
 func _controls_entry_rect() -> Rect2:
 	return Rect2(350, 226, 260, 36)
 
+func _privacy_entry_rect() -> Rect2:
+	return Rect2(793, 484, 145, 36)
+
+func _privacy_open_rect() -> Rect2:
+	return Rect2(315, 361, 330, 44)
+
+func _privacy_back_rect() -> Rect2:
+	return Rect2(355, 427, 250, 40)
+
 func _tutorial_skip_rect() -> Rect2:
 	return Rect2(785, 102, 153, 38)
 
@@ -1110,6 +1124,7 @@ func _draw() -> void:
 		Screens.CLEAR: _draw_clear_screen()
 		Screens.GAME_OVER: _draw_game_over_screen()
 		Screens.CONTROLS: _draw_controls_screen()
+		Screens.PRIVACY: _draw_privacy_screen()
 
 func _draw_stage() -> void:
 	_draw_background()
@@ -1379,7 +1394,11 @@ func _draw_title_screen() -> void:
 		draw_rect(Rect2(205, y, 550, 58), Color(tint, 0.55), false, 2.0)
 		_draw_label(str(card.title), 220, y + 24, 17, tint, 520)
 		_draw_label(str(card.detail), 220, y + 45, 11, Color("#d4e2ef"), 520)
-	_draw_label("TAP A MODE  •  KEYBOARD 1 / 2 / 3", 0, 511, 12, Color("#8fa5bd"), 960)
+	_draw_label("TAP A MODE  •  KEYBOARD 1 / 2 / 3", 0, 511, 12, Color("#8fa5bd"), 760)
+	var privacy_rect := _privacy_entry_rect()
+	draw_rect(privacy_rect, Color("#14283d", 0.96))
+	draw_rect(privacy_rect, Color("#ff6a91", 0.72), false, 1.5)
+	_draw_label("PRIVACY", privacy_rect.position.x, privacy_rect.position.y + 23.0, 12, Color("#f6eefa"), privacy_rect.size.x)
 
 func _draw_controls_screen() -> void:
 	_draw_menu_backdrop()
@@ -1397,6 +1416,27 @@ func _draw_controls_screen() -> void:
 	_draw_label("CHANGES SAVE AUTOMATICALLY", 80, 250, 12, Color("#aebfd3"), 800)
 	_draw_touch_controls()
 	_draw_label("TAP DONE TO RETURN", 80, 408, 12, Color("#8fa5bd"), 800)
+
+func _draw_privacy_screen() -> void:
+	_draw_label("PRIVACY & LOCAL DATA", 100, 75, 26, Color("#31efff"), 760)
+	var panel := Rect2(100, 103, 760, 300)
+	draw_rect(panel, Color(0.015, 0.025, 0.07, 0.94))
+	draw_rect(panel, Color("#31efff", 0.75), false, 2.0)
+	_draw_label("OFFLINE SINGLE-PLAYER GAME", 130, 143, 16, Color("#ffcf78"), 700)
+	_draw_label("No account, ads, analytics, or online multiplayer.", 130, 190, 17, Color("#eafaff"), 700)
+	_draw_label("The game does not collect or send personal information.", 130, 222, 15, Color("#d8e7f5"), 700)
+	_draw_label("LOCAL SAVE", 130, 265, 13, Color("#31efff"), 700)
+	_draw_label("Progress, scores, shards, preferences, and touch layout stay in private app storage on this device.", 130, 290, 13, Color("#d8e7f5"), 700)
+	_draw_label("To erase the save, clear this app's storage or uninstall the game.", 130, 321, 13, Color("#d8e7f5"), 700)
+	var open_rect := _privacy_open_rect()
+	draw_rect(open_rect, Color("#14283d"))
+	draw_rect(open_rect, Color("#ff6a91", 0.8), false, 1.5)
+	_draw_label("VIEW FULL PRIVACY POLICY DRAFT", open_rect.position.x + 4.0, open_rect.position.y + 27.0, 13, Color("#f6eefa"), open_rect.size.x - 8.0)
+	var back_rect := _privacy_back_rect()
+	draw_rect(back_rect, Color("#14283d"))
+	draw_rect(back_rect, Color("#31efff", 0.72), false, 1.5)
+	_draw_label("BACK TO TITLE", back_rect.position.x, back_rect.position.y + 26.0, 13, Color("#eafaff"), back_rect.size.x)
+	_draw_label("The linked policy still needs final publisher and contact details.", 100, 495, 12, Color("#9aabc0"), 760)
 
 func _draw_tutorial_hint() -> void:
 	if not tutorial_active or tutorial_step >= TUTORIAL_STEPS.size():
