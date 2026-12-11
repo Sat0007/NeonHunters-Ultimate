@@ -912,7 +912,8 @@ func _update_pickups(delta: float) -> void:
 			var dy := player_center.y - float(item.get("y", 0.0))
 			if absf(dx) < 360.0 and absf(dy) < 220.0:
 				item["x"] = move_toward(float(item.get("x", 0.0)), player_center.x, delta * 520.0)
-				item["y"] = move_toward(float(item.get("y", 0.0)), player_center.y, delta * 520.0)
+				item["base_y"] = move_toward(float(item.get("base_y", player_center.y)), player_center.y, delta * 520.0)
+				item["y"] = float(item.get("base_y", player_center.y)) + sin(phase) * 9.0
 		if Vector2(float(item.get("x", 0.0)), float(item.get("y", 0.0))).distance_to(player_center) < 42.0:
 			_collect_pickup(item)
 			pickups.remove_at(i)
@@ -1474,7 +1475,7 @@ func _draw_hud() -> void:
 	draw_rect(Rect2(pause_rect.position.x + 4.0, pause_rect.position.y + 4.0, pause_rect.size.x - 8.0, pause_rect.size.y - 8.0), Color("#1b2940"))
 	_draw_label("Ⅱ", pause_rect.position.x + 4.0, pause_rect.position.y + 35.0, 24, neon, pause_rect.size.x - 8.0)
 	_draw_label("GRENADES %d" % int(player.get("grenades", 0)), 18, 109, 12, Color("#ffbd65"), 150)
-	var buffs: Array[String] = []
+	var buffs := PackedStringArray()
 	if float(player.get("damage_boost_time", 0.0)) > 0.0: buffs.append("DMG %d" % int(ceil(float(player.damage_boost_time))))
 	if float(player.get("rapid_fire_time", 0.0)) > 0.0: buffs.append("RAPID %d" % int(ceil(float(player.rapid_fire_time))))
 	if float(player.get("shield_time", 0.0)) > 0.0: buffs.append("SHIELD %d" % int(ceil(float(player.shield_time))))
