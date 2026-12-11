@@ -68,6 +68,10 @@ var level_banner := 0.0
 var weapon_switch_cooldown := 0.0
 var jump_was_down := false
 var boss_spawned := false
+var combo_kills := 0
+var combo_timer := 0.0
+var ultimate_charge := 0.0
+var ultimate_flash := 0.0
 var current_upgrade := 0
 var unlocked_mission := 1
 var music_on := true
@@ -374,6 +378,10 @@ func _spawn_player() -> void:
 	}
 	pickup_notice = ""
 	pickup_notice_time = 0.0
+	combo_kills = 0
+	combo_timer = 0.0
+	ultimate_charge = 0.0
+	ultimate_flash = 0.0
 	projectiles.clear()
 	pickups.clear()
 	particles.clear()
@@ -514,6 +522,10 @@ func _update_run(delta: float) -> void:
 	run_time += delta
 	level_banner = maxf(0.0, level_banner - delta)
 	weapon_switch_cooldown = maxf(0.0, weapon_switch_cooldown - delta)
+	combo_timer = maxf(0.0, combo_timer - delta)
+	if combo_timer <= 0.0:
+		combo_kills = 0
+	ultimate_flash = maxf(0.0, ultimate_flash - delta)
 	player.cooldown = maxf(0.0, float(player.cooldown) - delta)
 	player.grenade_cd = maxf(0.0, float(player.grenade_cd) - delta)
 	player.invuln = maxf(0.0, float(player.invuln) - delta)
@@ -646,6 +658,10 @@ func _throw_grenade() -> void:
 	if audio: audio.play_sfx("shot")
 
 func _use_ability() -> void:
+	if ultimate_charge >= 100.0:
+		_tutorial_action_seen("ability")
+		_trigger_ultimate()
+		return
 	if float(player.ability_cd) > 0.0:
 		return
 	_tutorial_action_seen("ability")
@@ -664,6 +680,34 @@ func _use_ability() -> void:
 			player.ability_time = 4.0
 			player.ability_cd = 9.0
 	if audio: audio.play_sfx("pickup")
+
+func _trigger_ultimate() -> void:
+	ultimate_charge = 0.0
+	ultimate_flash = 0.24
+	player["ability_cd"] = 1.25
+	player["shield_time"] = maxf(float(player.get("shield_time", 0.0)), 3.5)
+	player["damage_boost_time"] = maxf(float(player.get("damage_boost_time", 0.0)), 6.0)
+	player["invuln"] = maxf(float(player.get("invuln", 0.0)), 0.9)
+	player["hp"] = mini(int(player.get("max_hp", 100)), int(player.get("hp", 0)) + 25)
+	player["grenades"] = mini(9, int(player.get("grenades", 0)) + 1)
+	for i in range(projectiles.size() - 1, -1, -1):
+		if str(projectiles[i].get("owner", "")) == "enemy":
+			projectiles.remove_at(i)
+	for i in range(enemies.size() - 1, -1, -1):
+		var enemy: Dictionary = enemies[i]
+		if bool(enemy.get("dead", false)):
+			continue
+		if float(enemy.x) < camera_x - 36.0 or float(enemy.x) > camera_x + VIEW_W + 36.0:
+			continue
+		if absf(float(enemy.y) - float(player.y)) > VIEW_H * 0.65:
+			continue
+		_damage_enemy(i, 260.0 * float(player.get("damage_mult", 1.0)), float(player.get("face", 1)))
+	ultimate_charge = 0.0
+	_add_particles(float(player.x), float(player.y) + 26.0, "#fff071", 36)
+	pickup_notice = "NEON NOVA // SHIELD + OVERCHARGE"
+	pickup_notice_time = 1.6
+	if audio:
+		audio.play_sfx("explosion")
 
 func _equip_weapon(index: int) -> Dictionary:
 	if player.is_empty() or Data.WEAPON_NAMES.is_empty():
@@ -816,10 +860,15 @@ func _damage_enemy(index: int, amount: float, shot_direction: float) -> void:
 	if bool(enemy.shield) and int(enemy.face) == int(signf(shot_direction)):
 		damage *= 0.42
 	enemy.hp = float(enemy.hp) - damage
+	ultimate_charge = minf(100.0, ultimate_charge + maxf(0.0, damage) * 0.012)
 	_add_particles(float(enemy.x), float(enemy.y) + 24.0, str(enemy.color), 4)
 	if float(enemy.hp) <= 0.0 and not bool(enemy.dead):
 		enemy.dead = true
-		score += int(enemy.score)
+		combo_kills += 1
+		combo_timer = 3.0
+		var score_multiplier := mini(5, 1 + floori(float(combo_kills - 1) / 3.0))
+		score += int(enemy.score) * score_multiplier
+		ultimate_charge = minf(100.0, ultimate_charge + (30.0 if bool(enemy.boss) else 14.0))
 		shards += 1 if bool(enemy.boss) else (1 if randf() < 0.28 else 0)
 		_add_particles(float(enemy.x), float(enemy.y) + 24.0, str(enemy.color), 15 if not bool(enemy.boss) else 36)
 		if bool(enemy.boss):
@@ -886,23 +935,24 @@ func _collect_pickup(item: Dictionary) -> void:
 			title = "MED KIT // +50 HP"
 		"shard":
 			shards += 5
-			title = "SHARD CACHE // +5"
+			ultimate_charge = minf(100.0, ultimate_charge + 10.0)
+			title = "SHARD CACHE // +5  ULT +10%"
 		"rapid":
-			player["rapid_fire_time"] = 12.0
-			title = "RAPID FIRE // 12 SEC"
+			player["rapid_fire_time"] = minf(30.0, float(player.get("rapid_fire_time", 0.0)) + 12.0)
+			title = "RAPID FIRE // +12 SEC"
 		"damage":
-			player["damage_boost_time"] = 12.0
-			title = "OVERCHARGE // DAMAGE UP"
+			player["damage_boost_time"] = minf(30.0, float(player.get("damage_boost_time", 0.0)) + 12.0)
+			title = "OVERCHARGE // +12 SEC"
 		"shield":
-			player["shield_time"] = 9.0
+			player["shield_time"] = minf(24.0, float(player.get("shield_time", 0.0)) + 9.0)
 			player["invuln"] = 0.4
-			title = "AEGIS CORE // SHIELD UP"
+			title = "AEGIS CORE // +9 SEC"
 		"grenade":
 			player["grenades"] = mini(9, int(player.get("grenades", 0)) + 3)
 			title = "GRENADE KIT // +3"
 		"magnet":
-			player["magnet_time"] = 12.0
-			title = "SHARD MAGNET // 12 SEC"
+			player["magnet_time"] = minf(30.0, float(player.get("magnet_time", 0.0)) + 12.0)
+			title = "SHARD MAGNET // +12 SEC"
 	pickup_notice = title
 	pickup_notice_time = 1.35
 	if audio: audio.play_sfx("pickup")
@@ -1248,6 +1298,9 @@ func _draw_stage() -> void:
 	_draw_enemies()
 	_draw_player()
 	_draw_particles()
+	if ultimate_flash > 0.0:
+		var flash_alpha := clampf(ultimate_flash / 0.24, 0.0, 1.0) * 0.24
+		draw_rect(Rect2(0, 0, VIEW_W, VIEW_H), Color(1.0, 0.95, 0.70, flash_alpha))
 	_draw_hud()
 	_draw_pickup_notice()
 	_draw_touch_controls()
@@ -1477,6 +1530,12 @@ func _draw_hud() -> void:
 		_draw_label("TIER %d  •  %02d / %02d" % [int(weapon.get("tier", 1)), weapon_index + 1, weapon_count], 340, 52, 11, Color("#c5d5e6"), 280)
 	else:
 		_draw_label("WEAPON SYSTEM OFFLINE", 340, 40, 13, Color("#ff5a91"), 280)
+	draw_rect(Rect2(326, 66, 310, 29), Color(0.015, 0.025, 0.07, 0.88))
+	var ult_color := Color("#ffdc69") if ultimate_charge >= 100.0 else neon
+	var ult_text := "ULTIMATE READY // TAP SKILL" if ultimate_charge >= 100.0 else "ULTIMATE CHARGE  %03d%%" % int(ultimate_charge)
+	_draw_label(ult_text, 340, 79, 11, ult_color, 282)
+	draw_rect(Rect2(340, 84, 282, 6), Color("#302a43"))
+	draw_rect(Rect2(340, 84, 282.0 * clampf(ultimate_charge / 100.0, 0.0, 1.0), 6), ult_color)
 	draw_rect(Rect2(660, 12, 205, 48), Color(0.015, 0.025, 0.07, 0.82))
 	_draw_label(str(environment_data.get("name", "NEON DISTRICT")), 671, 32, 12, neon, 182)
 	var mission_hint := "WAVE %02d" % wave_number if run_mode == "SURVIVAL" else ("BOSS %02d / 12" % (boss_rush_index + 1) if run_mode == "BOSS RUSH" else "OP %02d / 24" % campaign_mission)
@@ -1486,6 +1545,10 @@ func _draw_hud() -> void:
 	draw_rect(Rect2(pause_rect.position.x + 4.0, pause_rect.position.y + 4.0, pause_rect.size.x - 8.0, pause_rect.size.y - 8.0), Color("#1b2940"))
 	_draw_label("Ⅱ", pause_rect.position.x + 4.0, pause_rect.position.y + 35.0, 24, neon, pause_rect.size.x - 8.0)
 	_draw_label("GRENADES %d" % int(player.get("grenades", 0)), 18, 109, 12, Color("#ffbd65"), 150)
+	if combo_kills > 0 and combo_timer > 0.0:
+		var combo_multiplier := mini(5, 1 + floori(float(combo_kills - 1) / 3.0))
+		_draw_label("KILL STREAK %02d  //  x%d" % [combo_kills, combo_multiplier], 18, 137, 11, Color("#ffe18a"), 190)
+		draw_rect(Rect2(18, 144, 150.0 * clampf(combo_timer / 3.0, 0.0, 1.0), 4), Color("#ffb957"))
 	var buffs := PackedStringArray()
 	if float(player.get("damage_boost_time", 0.0)) > 0.0: buffs.append("DMG %d" % int(ceil(float(player.damage_boost_time))))
 	if float(player.get("rapid_fire_time", 0.0)) > 0.0: buffs.append("RAPID %d" % int(ceil(float(player.rapid_fire_time))))
@@ -1519,11 +1582,18 @@ func _draw_touch_controls() -> void:
 		var active := _touch(str(control.action))
 		var selected := screen == Screens.CONTROLS and str(control.action) == control_edit_selected
 		var tint := Color(str(character_data.get("color", "#35e8ff")))
-		draw_rect(rect, Color(tint, control_opacity * (0.5 if active else 0.28)))
-		draw_rect(rect, Color(tint, 0.95 if selected else control_opacity), false, 2.0 if selected else 1.5)
+		var ultimate_ready := str(control.action) == "ability" and ultimate_charge >= 100.0
+		var button_tint := Color("#ffcf57") if ultimate_ready else tint
+		draw_rect(rect, Color(button_tint, control_opacity * (0.5 if active else 0.28)))
+		draw_rect(rect, Color(button_tint, 0.95 if selected or ultimate_ready else control_opacity), false, 2.0 if selected or ultimate_ready else 1.5)
 		if selected:
 			draw_rect(rect.grow(4.0), Color("#fff3b0", 0.85), false, 2.0)
-		_draw_label(str(control.label), rect.position.x, rect.position.y + rect.size.y * 0.57, 11 if control.label.length() > 4 else 16, Color("#f1fbff"), rect.size.x)
+		var ultimate_ready := str(control.action) == "ability" and ultimate_charge >= 100.0
+		var button_tint := Color("#ffcf57") if ultimate_ready else tint
+		if ultimate_ready:
+			draw_rect(rect.grow(3.0), Color(button_tint, 0.72), false, 2.0)
+		var button_label := "ULT!" if ultimate_ready else str(control.label)
+		_draw_label(button_label, rect.position.x, rect.position.y + rect.size.y * 0.57, 11 if button_label.length() > 4 else 16, Color("#f1fbff"), rect.size.x)
 
 func _draw_title_screen() -> void:
 	_draw_logo(58)
