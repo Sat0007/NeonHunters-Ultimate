@@ -67,7 +67,7 @@ jobs:
       - name: Export signed Play Store bundle
         run: |
           mkdir -p build
-          godot --headless --path . --export-release "Android Play Store" build/NeonHuntersUltimate.aab
+          godot --headless --path . --install-android-build-template --export-release "Android Play Store" build/NeonHuntersUltimate.aab
           test -s build/NeonHuntersUltimate.aab
           jarsigner -verify build/NeonHuntersUltimate.aab
 
