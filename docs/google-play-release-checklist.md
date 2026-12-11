@@ -24,7 +24,9 @@ Keep the printed Base64 value private while adding it as a GitHub Actions secret
 
 - [ ] Replace publisher and support-email placeholders in `privacy-policy.html`, then host the page at a public, stable HTTPS URL and enter that URL in Play Console.
 - [ ] Complete Data safety from the final package and current SDK/manifest. The current game code saves only local progress, settings, and scores and has no analytics or ads; recheck the final bundle before declaring that no data is collected or shared.
-- [ ] Prepare a 512 × 512 store icon, a 1024 × 500 feature graphic, and genuine screenshots from the final phone build. The current launcher icon is 256 × 256 and does not satisfy the store icon slot.
+- [x] Create the 512 × 512 store icon and 1024 × 500 feature graphic in `store-assets/`.
+- [ ] Capture genuine screenshots from the final phone build; the store artwork must not be presented as gameplay screenshots.
+- [ ] Review the generated store artwork and all other included art, fonts, audio, and assets for commercial-use rights before publishing.
 - [ ] Review the listing draft in `google-play-listing.md`; choose category, price, countries, contact details, age target, and store description.
 - [ ] Complete the content-rating questionnaire, target-audience declaration, app-access section, ads declaration, and any required account/payment details.
 - [ ] Confirm rights to every art, font, audio, and other asset used in the release.
